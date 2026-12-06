@@ -116,4 +116,65 @@ Com ruleset de PR obrigatório, checks obrigatórios e auto-merge ligado, o mesm
 - "For all other events", o exemplo da doc é o push: "if a workflow run pushes code using the repository's `GITHUB_TOKEN`, a new workflow will not run even when the repository contains a workflow configured to run when `push` events occur" (mesma página). **Hipótese** (não há frase da doc específica para auto-merge): um merge efetuado sob o `GITHUB_TOKEN` não dispara o workflow de `push` na `main`, e um deploy acoplado a esse evento não rodaria. Vale testar antes de depender disso; afeta o ticket da esteira (#15) e o de deploy.
 - O GitHub tem um produto próprio para o trecho "consertar até ficar verde": o Agent Merge do Copilot, que "fixes the blockers you select, while auto-merge waits for all merge requirements to be met" ([Automatically merging a pull request](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/automatically-merging-a-pull-request)). Depende de assinatura do Copilot; o equivalente do Claude Code está em 3.5.
 
+## 3. Identidade do agente
+
+### 3.1 Comparação
+
+| | Conta do dono, token atual | Token de escopo fino do dono | GitHub App |
+| --- | --- | --- | --- |
+| Quem aparece como autor do PR e do merge | o dono | o dono | o app, independente de usuário |
+| Alcance | todos os repos que o dono acessa | um dono de recurso, repos escolhidos | repos escolhidos na instalação |
+| Permissões | escopos largos (`repo`, `workflow`, ...) | permissão por recurso, leitura ou escrita | permissão por recurso, fixada no registro do app |
+| Validade do token | sem rotação automática | a que o dono definir; sem uso por um ano, é removido | 1 hora |
+| Consegue editar ou apagar o ruleset | sim (1.4) | só se receber "Administration: write" | só se o app tiver "Administration: write" |
+| Custo | US$ 0 | US$ 0 | sem preço na doc consultada (ver "Sem fonte") |
+
+Fontes das linhas nos itens abaixo.
+
+### 3.2 Conta do dono com o token atual (situação de hoje)
+
+- Alcance: "Your personal access token (classic) can access every repository that you can access" ([Managing your personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)).
+- Identidade: o token é "tied to the user who generated them" (mesma página). Tudo o que o agente faz aparece como feito pelo dono; o histórico não distingue os dois.
+- O que permite: tudo o que o dono pode, inclusive administrar o repo e editar workflows (escopos medidos em 0). É o que mantém a autonomia de hoje sem nenhum ajuste.
+- O que arrisca: um agente desviado alcança os outros repos da conta e pode desfazer o ruleset (1.4).
+
+### 3.3 Token de escopo fino (fine-grained PAT) do dono
+
+- O que restringe: "Each token is limited to access resources owned by a single user or organization", "can be further limited to only access specific repositories" e recebe "specific, fine-grained permissions, which offer more control than the scopes" (mesma página).
+- Recomendação do GitHub: "GitHub recommends that you use fine-grained personal access tokens instead of personal access tokens (classic)" (mesma página).
+- Validade: "we highly recommend adding an expiration to your personal access tokens"; "GitHub automatically removes personal access tokens that haven't been used in a year" (mesma página).
+- O que não faz: a página lista como não suportado, entre outros, "call the Checks API", "access Packages", "access Projects owned by a user account" e contribuir em repo público de terceiros (mesma página). Para o fluxo de PR e merge neste repo nenhum desses pesa; pesa se o agente precisar de GitHub Projects da conta pessoal.
+- A identidade continua sendo a do dono ("tied to the user who generated them"). O ganho é de alcance, não de autoria: sem a permissão "Administration: write" o token não cria, altera nem apaga ruleset (fonte em 1.4), e a edição de arquivos de workflow depende da permissão `workflows` do token, que a página descreve como a que "Includes permission to edit workflow files for Actions".
+- O que arrisca: é um segredo estático em disco. A doc da action do Claude, falando de tokens em workflows, resume o problema: "a static token does not rotate between runs and could be partially or fully recovered over time via prompt injection" ([claude-code-action, security.md](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md)).
+
+### 3.4 GitHub App
+
+- O que é, frente a um token pessoal: "GitHub Apps use fine-grained permissions"; "the user or organization owner who installed the app can decide what repositories the app can access"; "GitHub Apps use short-lived installation access tokens"; "GitHub Apps can act independently of a user"; "GitHub Apps are not tied to a user account and do not consume a seat" ([Deciding when to build a GitHub App](https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/deciding-when-to-build-a-github-app)).
+- Token: "The installation access token will expire after 1 hour"; pode ser estreitado na emissão por repositório (`repositories`, `repository_ids`) e por permissão (`permissions`), mas nunca alargado: "cannot be granted permissions that the app was not granted" ([Generating an installation access token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app)).
+- O que permite além dos tokens pessoais: uma identidade separada da do dono. Isso habilita três coisas já descritas: o app pode entrar sozinho na bypass list de um ruleset, ou ficar fora dela (1.4); um check pode ser aceito só quando vem de um app específico (1.2, "expected source"); e PR aberto com token de app dispara o CI sem aprovação manual (2.4).
+- O que arrisca: a chave privada do app passa a ser o segredo a guardar (com ela se emite token a qualquer momento), e alguém precisa manter o app. A página de emissão do token só diz "You should keep your installation access token secure"; não traz orientação de guarda da chave.
+- Commits: os feitos pela API como o app saem verificados; os feitos com `git` num runner não (1.3).
+
+### 3.5 Claude Code: que identidade cada superfície usa
+
+**Sessão local (o fluxo de hoje).** Usa o `git` e o `gh` da máquina, com a credencial que estiver configurada neles. Hoje é o token do dono (medido em 0).
+
+**Claude Code GitHub Actions (`anthropics/claude-code-action@v1`).** Fonte de todo o bloco, salvo indicação: [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions).
+
+- Identidade padrão: "When omitted, the Claude Code GitHub Action authenticates as the Claude GitHub App" (parâmetro `github_token`). O token é "a short-lived token scoped specifically to the repository it's operating in" ([security.md](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md)).
+- Permissões do Claude GitHub App: a action usa três (Contents, Issues e Pull requests, leitura e escrita), mas a instalação concede o conjunto inteiro, que inclui "Workflows: Read and write", "Actions: Read and write", "Repository hooks: Read and write" e "Administration: Read". "When you install the app, you accept its full permission set. GitHub doesn't let you accept a subset." Como Administration é só leitura, o app oficial não edita ruleset; como Workflows é escrita, ele pode editar arquivos de workflow. As duas fontes divergem num detalhe: o `security.md` da action lista Actions e Checks como leitura; a tabela da doc do Claude Code, mais completa, lista ambas como leitura e escrita.
+- App próprio, com menos permissões: "create a custom GitHub App with Contents, Issues, and Pull requests instead". Limite: "A custom app covers only the Claude Code GitHub Action. Code Review and web auto-fix still require the official app."
+- Quem dispara: "the triggering user must have write access to the repository", e "the Claude Code GitHub Action rejects a bot actor unless you list it in `allowed_bots`". Num repo de um colaborador só, isso quer dizer: só o dono dispara.
+- PR: no modo interativo, "Claude does not create pull requests automatically when responding to `@claude` mentions" e "The user must click the link and create the PR themselves" (security.md). No modo de automação (workflow com `prompt`), Claude age sem menção e pode abrir o PR se o prompt mandar e as ferramentas forem liberadas.
+- Assinatura: "By default, commits made by Claude are unsigned." Duas saídas: `use_commit_signing: true`, que "uses GitHub's API to create commits, which automatically signs them as verified from the GitHub App", mas "cannot perform complex git operations like rebasing"; ou `ssh_signing_key`, em que os commits ficam "verified and attributed to the GitHub account that owns the signing key" (security.md). Com a regra "Require signed commits" (1.3), uma das duas é obrigatória.
+- Credencial do modelo: segredo do repo `ANTHROPIC_API_KEY` (cobrança por token da API) ou `CLAUDE_CODE_OAUTH_TOKEN`, "an OAuth token that authenticates with your Claude subscription, available on Pro, Max, Ultra, Team, and Enterprise plans". Há um terceiro caminho sem segredo de longa duração: "workload identity federation", que troca o token OIDC do workflow por acesso à API.
+- Custo: "GitHub Actions minutes" mais "API tokens"; "If you authenticate with an OAuth token, runs use your Claude subscription instead of API billing."
+
+**Sessão em nuvem (Claude Code on the web).** Fonte: [Use Claude Code in the cloud](https://code.claude.com/docs/en/claude-code-on-the-web).
+
+- Duas formas de conectar o GitHub: o Claude GitHub App, que alcança "Any public repository, and private repositories that the Claude GitHub App is installed on"; ou `/web-setup`, que envia "your local `gh` CLI token to your Claude account" e alcança "Any repository your `gh` token can access". A segunda leva para a nuvem o mesmo token largo de 3.2.
+- A credencial não entra na máquina do agente: "your GitHub credentials stay encrypted on Anthropic's servers and never enter a session's VM. GitHub operations from the VM go through the GitHub proxy, which attaches the credential on the server side"; "git credentials and signing keys stay outside the sandbox, and a proxy authenticates on the session's behalf with scoped credentials".
+- Fecha o ciclo até o CI verde: o Auto-fix faz Claude receber "new review comments and CI check failures" do PR e reagir. Exige o app oficial: "Auto-fix requires the Claude GitHub App to be installed on your repository." O merge em si fica com o auto-merge do GitHub (2.1). Um aviso da própria doc: "Claude can reply on your behalf, which can trigger those workflows", o que pesa se algum workflow reagir a comentário de PR.
+- Custo: incluída nos planos "Pro, Max, Ultra, and Team"; "counts toward your plan's usage limits" e "there's no separate charge for the cloud VM".
+
 <!-- seções seguintes em construção -->
