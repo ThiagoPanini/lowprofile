@@ -120,6 +120,78 @@ Fatos que pesam para um repo em que o CI é o portão de qualidade:
 - A doc manda parar as escritas da aplicação e tirar um backup separado do alvo antes de importar ([restore](https://coolify.io/docs/databases/restore)).
 - Pela API: `POST /databases/{uuid}/imports` (fontes `upload`, `server` ou `s3`), com `write` e, para caminho no servidor, também `deploy`; `GET /databases/{uuid}/imports/{activity_id}` acompanha ([restore](https://coolify.io/docs/databases/restore#import-through-the-api)).
 
+## 3. Cloudflare
+
+### 3.1 Proxy e TLS
+
+Dois caminhos documentados para pôr a Cloudflare na frente do Coolify:
+
+| | A. Proxy (nuvem laranja) com registro A | B. Cloudflare Tunnel |
+| :-- | :-- | :-- |
+| Como | Registros `A` para o IP da VPS com status **Proxied**; modo **Full (strict)**; portas 80/443 abertas na VPS ([guia do Coolify](https://coolify.io/docs/integrations/security/cloudflare/ddos-protection)) | `cloudflared` roda na VPS e abre uma conexão **só de saída**; nenhuma porta de entrada precisa ficar aberta ([Tunnel](https://developers.cloudflare.com/tunnel/)) |
+| Certificado na origem | **Origin CA** da Cloudflare (gratuito em todos os planos, confiável só para a Cloudflare, emissível pela API) ou Let's Encrypt por **DNS challenge** ([Origin CA](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/), [DNS challenge no Traefik](https://coolify.io/docs/core/networking/proxy/traefik/dns-challenge)) | Dispensável no desenho padrão: HTTPS até a Cloudflare e HTTP entre o túnel e o proxy do Coolify (`http://localhost:80`); há guia para TLS ponta a ponta ([túnel para todos os recursos](https://coolify.io/docs/integrations/networking/cloudflare/tunnels/all-resource)) |
+| Pegadinha | Com o proxy ligado, o desafio HTTP padrão do Let's Encrypt pode falhar; a doc manda usar DNS challenge ou desligar o proxy ([Let's Encrypt](https://coolify.io/docs/troubleshoot/dns-and-domains/lets-encrypt-not-working)). Modo **Flexible** gera laço de redirecionamento ([too many redirects](https://coolify.io/docs/troubleshoot/applications/too-many-redirects)) | É preciso desligar **Redirect HTTP to HTTPS** no recurso, senão dá `TOO_MANY_REDIRECTS` ([túnel para todos os recursos](https://coolify.io/docs/integrations/networking/cloudflare/tunnels/all-resource#5-configure-your-resource-domain)) |
+| IP da origem | Exposto a quem descobrir; mitigação: firewall aceitando 443 só das faixas de IP da Cloudflare, ou **Authenticated Origin Pulls** (mTLS, todos os planos) ([guia do Coolify](https://coolify.io/docs/integrations/security/cloudflare/ddos-protection#5-configure-firewall), [AOP](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/)) | Oculto; a doc do Coolify avisa que o túnel "contorna todas as regras de firewall" do servidor ([túneis](https://coolify.io/docs/integrations/networking/cloudflare/tunnels)) |
+| Disponibilidade | Depende só da VPS | Cada túnel mantém quatro conexões em dois data centers; dá para rodar réplicas do `cloudflared` ([Tunnel](https://developers.cloudflare.com/tunnel/)) |
+| Preço | Incluído | "Disponível em todos os planos" ([Tunnel](https://developers.cloudflare.com/tunnel/)) |
+
+Fatos comuns aos dois:
+
+- A Cloudflare "recomenda fortemente" Full ou Full (strict); Full (strict) valida o certificado da origem, que pode ser de CA pública ou Origin CA ([modos SSL](https://developers.cloudflare.com/ssl/origin-configuration/ssl-modes/)).
+- O certificado curinga gratuito cobre um nível de subdomínio (`*.lowprofile.dev`, não `*.preview.lowprofile.dev`); níveis mais fundos pedem o **Advanced Certificate Manager**, US$ 10/mês ([guia do Coolify](https://coolify.io/docs/integrations/security/cloudflare/ddos-protection), [planos](https://www.cloudflare.com/plans/network-cdn/)). Isso limita o modelo de domínio dos previews (ver 1.6): `{{pr_id}}.{{domain}}` em cima de `app.lowprofile.dev` daria dois níveis.
+- A validação de DNS do Coolify aceita um endereço de proxy da Cloudflare como válido, e um `CNAME` de túnel também passa ([DNS](https://coolify.io/docs/core/networking/dns#configure-coolify-dns-validation)).
+- O Coolify cria, troca e remove registros DNS na Cloudflare com um token de integração (**Zone > DNS > Edit** e **Zone > Zone > Read**), pela tela, pela API ou pelo MCP (`manage_dns`) ([DNS gerenciado](https://coolify.io/docs/integrations/security/cloudflare/dns-management)).
+- Limites da borda que valem nos planos Free, Pro e Business: corpo de requisição de **100 MB** (Free e Pro) ou **200 MB** (Business) ([erro 413](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/)); tempo de leitura do proxy de **125 s**, configurável só em Enterprise ([limites de conexão](https://developers.cloudflare.com/fundamentals/reference/connection-limits/)). O upload de vídeo de um Momento que passe pelo proxy esbarra no primeiro.
+
+### 3.2 Cache de páginas públicas
+
+- "A CDN da Cloudflare não faz cache de HTML nem de JSON por padrão"; o cache padrão é por extensão de arquivo (CSS, JS, imagens, fontes, MP4, WEBM etc.) ([comportamento padrão](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)).
+- A Cloudflare respeita os cabeçalhos da origem: não guarda resposta com `private`, `no-store`, `no-cache`, `max-age=0` ou com `Set-Cookie`; guarda com `public` e `max-age` maior que zero. Em Free, Pro e Business o **Origin Cache Control** vem ligado e não pode ser desligado ([comportamento padrão](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/), [configurações de Cache Rules](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/)).
+- Para pôr HTML de página pública (um Perfil público, por exemplo) no cache é preciso uma **Cache Rule** que o marque como elegível; a regra pode casar por hostname, caminho e **cookie**, o que permite pular o cache para quem está logado ([configurações de Cache Rules](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/)).
+- Quantidade de Cache Rules: 10 (Free), 25 (Pro), 50 (Business), 300 (Enterprise) ([Cache Rules](https://developers.cloudflare.com/cache/how-to/cache-rules/)).
+- Chave de cache personalizada por cabeçalho, cookie ou host é só Enterprise ([configurações de Cache Rules](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/)).
+- **Smart Tiered Cache** está em todos os planos ([Tiered Cache](https://developers.cloudflare.com/cache/how-to/tiered-cache/)).
+
+### 3.3 Cache e entrega de mídia
+
+- Tamanho máximo de arquivo em cache: 512 MB em Free, Pro e Business; 5 GB em Enterprise ([comportamento padrão](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)).
+- **Restrição contratual** que pesa para o Pilar Momentos. Os termos específicos de serviço (atualizados em 28/09/2026) dizem, sobre a CDN dos planos Free, Pro e Business: "Unless you are an Enterprise customer, Cloudflare offers specific Paid Services (e.g., the Developer Platform, Images, and Stream) that you must use in order to serve video and other large files via the CDN. Cloudflare reserves the right to disable or limit your access to or use of the CDN [...] if you use or are suspected of using the CDN without such Paid Services to serve video or a disproportionate percentage of pictures, audio files, or other large files" ([termos](https://www.cloudflare.com/service-specific-terms-application-services/)). Servir vídeo direto da VPS pelo proxy fica fora do que o plano permite.
+- Os serviços que a Cloudflare aponta para isso, com preço:
+
+| Serviço | Para quê | Preço | Fonte |
+| :-- | :-- | :-- | :-- |
+| **R2** | Objetos (fotos, vídeos, backups), API compatível com S3 | US$ 0,015/GB-mês; operações classe A US$ 4,50/milhão, classe B US$ 0,36/milhão; saída para a internet gratuita. Grátis por mês: 10 GB, 1 milhão de classe A, 10 milhões de classe B | [preço do R2](https://developers.cloudflare.com/r2/pricing/) |
+| **Images** | Redimensionar e otimizar imagens | Grátis: 5.000 transformações únicas/mês. Pago: US$ 0,50 por 1.000 transformações únicas além disso; US$ 5 por 100 mil imagens guardadas; US$ 1 por 100 mil entregues | [preço do Images](https://developers.cloudflare.com/images/pricing/) |
+| **Stream** | Vídeo (codificação e entrega) | US$ 5/mês por 1.000 minutos guardados; US$ 1 por 1.000 minutos entregues; ingestão e codificação gratuitas | [preço do Stream](https://developers.cloudflare.com/stream/pricing/) |
+
+### 3.4 Regras de segurança: plano gratuito e o que os pagos acrescentam
+
+Preços dos planos de domínio ([planos](https://www.cloudflare.com/plans/network-cdn/)): **Free** US$ 0; **Pro** US$ 25/mês (US$ 20/mês no anual); **Business** US$ 250/mês (US$ 200/mês no anual); **Enterprise** por contrato.
+
+| Recurso | Free | Pro | Business | Fonte |
+| :-- | :-- | :-- | :-- | :-- |
+| DDoS L3 a L7, sem medição | Sim | Sim | Sim | [DDoS](https://developers.cloudflare.com/ddos-protection/) |
+| Universal SSL e CDN | Sim | Sim | Sim | [planos](https://www.cloudflare.com/plans/network-cdn/) |
+| WAF: regras customizadas | 5, sem regex | 20, sem regex | 100, com regex | [custom rules](https://developers.cloudflare.com/waf/custom-rules/) |
+| WAF: Free Managed Ruleset | Sim | Sim | Sim | [managed rules](https://developers.cloudflare.com/waf/managed-rules/) |
+| WAF: Cloudflare Managed Ruleset e OWASP Core Ruleset | Não | Sim | Sim | [managed rules](https://developers.cloudflare.com/waf/managed-rules/) |
+| Rate limiting | 1 regra; campos Path e Verified Bot; janela de 10 s; bloqueio de 10 s | 2 regras; janela até 1 min; bloqueio até 1 h | 5 regras; janela até 10 min; bloqueio até 1 dia | [rate limiting](https://developers.cloudflare.com/waf/rate-limiting-rules/) |
+| Bots | Bot Fight Mode: não pode ser pulado por regra do WAF e "pode desafiar tráfego de API ou de app" | Super Bot Fight Mode, que aceita regras de Skip | Super Bot Fight Mode | [Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/), [Super Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/super-bot-fight-mode/) |
+| Cache Rules | 10 | 25 | 50 | [Cache Rules](https://developers.cloudflare.com/cache/how-to/cache-rules/) |
+| Otimização de imagem sem perda | Não | Sim | Sim | [planos](https://www.cloudflare.com/plans/network-cdn/) |
+| Upload máximo | 100 MB | 100 MB | 200 MB | [erro 413](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/4xx-client-error/error-413/) |
+| SLA de 100% de uptime | Não | Não | Sim | [planos](https://www.cloudflare.com/plans/network-cdn/) |
+| Suporte | Comunidade | Tickets | Tickets e chat | [planos](https://www.cloudflare.com/plans/network-cdn/) |
+
+Complementos pagos avulsos citados na página de planos: Argo Smart Routing a partir de US$ 5/mês, Load Balancing a partir de US$ 5/mês, Advanced Certificate Manager US$ 10/mês, Cache Reserve por uso ([planos](https://www.cloudflare.com/plans/network-cdn/)).
+
+Ponto de atenção para a esteira: o **Bot Fight Mode** do plano Free não aceita exceção por regra e pode desafiar clientes automatizados ([Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/)). Se o painel do Coolify (API, MCP e webhooks do GitHub) ficar atrás do proxy da Cloudflare com ele ligado, as chamadas dos agentes e do GitHub podem ser desafiadas. Uma regra de IP Access que case antes evita o disparo, segundo a mesma página.
+
+### 3.5 Automação da Cloudflare
+
+- A Cloudflare publica um servidor MCP oficial, `https://mcp.cloudflare.com/mcp`, com "acesso à API inteira da Cloudflare, mais de 2.500 endpoints", autenticado por OAuth ou por API token no cabeçalho `Authorization` ([MCP da Cloudflare](https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/)).
+- Para DNS, o próprio Coolify já cobre o caso pelo `manage_dns` (ver 5.3).
+
 ## 5. Automação: o que um agente faz sozinho
 
 ### 5.1 As três superfícies
