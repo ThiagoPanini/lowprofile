@@ -1,4 +1,4 @@
-Estado: em andamento
+Estado: concluída
 
 # Deploy no Coolify, atrás da Cloudflare
 
@@ -8,7 +8,7 @@ Pergunta: como um monorepo com Next.js, backend Python e Postgres vai ao ar no C
 
 Convenções deste arquivo: toda afirmação traz o link da fonte primária ao lado. "Docs" sem outro qualificador é `coolify.io/docs`, lida em 06/12/2026. O que não tem fonte está listado no fim, em "Sem fonte".
 
-(Arquivo em construção: os blocos entram à medida que as fontes são conferidas.)
+A resposta item por item está na seção 6, a sugestão na 7, a separação entre requisito, hipótese e decisão pendente na 8 e o que ficou sem fonte na 9.
 
 ## 1. Coolify
 
@@ -120,6 +120,30 @@ Fatos que pesam para um repo em que o CI é o portão de qualidade:
 - A doc manda parar as escritas da aplicação e tirar um backup separado do alvo antes de importar ([restore](https://coolify.io/docs/databases/restore)).
 - Pela API: `POST /databases/{uuid}/imports` (fontes `upload`, `server` ou `s3`), com `write` e, para caminho no servidor, também `deploy`; `GET /databases/{uuid}/imports/{activity_id}` acompanha ([restore](https://coolify.io/docs/databases/restore#import-through-the-api)).
 
+### 2.4 O que o dump não cobre: recuperação a um ponto no tempo
+
+- A doc do Postgres separa as duas coisas: "pg_dump e pg_dumpall não produzem backups em nível de sistema de arquivos e não podem fazer parte de uma solução de arquivamento contínuo"; esses dumps são lógicos ([arquivamento contínuo e PITR](https://www.postgresql.org/docs/current/continuous-archiving.html)).
+- A recuperação a um ponto no tempo (PITR) pede um backup base (o caminho mais simples é o `pg_basebackup`) e a sequência contínua de arquivos WAL desde o início desse backup, com `wal_level` em `replica` ou acima, `archive_mode = on` e um `archive_command` ou `archive_library` ([arquivamento contínuo e PITR](https://www.postgresql.org/docs/current/continuous-archiving.html)).
+- Com isso, "é possível restaurar o banco ao estado de qualquer momento desde o backup base". O método restaura o cluster inteiro, não um banco isolado ([arquivamento contínuo e PITR](https://www.postgresql.org/docs/current/continuous-archiving.html)).
+- O backup agendado do Coolify é dump e não é PITR (ver 2.2). Decorre daí que PITR na VPS seria montado à mão, fora do que o Coolify gerencia; os serviços de 2.5 o entregam prontos.
+- A doc "current" do Postgres em 06/12/2026 é a da versão 19 ([arquivamento contínuo e PITR](https://www.postgresql.org/docs/current/continuous-archiving.html)); a imagem padrão do Coolify é a 18 (ver 2.1).
+
+### 2.5 Alternativas fora da VPS, com preço
+
+| Opção | Preço | Backup e PITR | Região no Brasil | Fonte |
+| :-- | :-- | :-- | :-- | :-- |
+| **Neon** (Postgres serverless) | **Free** US$ 0: 100 CU-hora e 1 GB por projeto, com scale-to-zero após 5 min que não pode ser desligado. **Launch**: sem mínimo mensal, US$ 0,106 por CU-hora e US$ 0,35 por GB-mês. **Scale**: US$ 0,222 por CU-hora e US$ 0,35 por GB-mês | Histórico para restauração: 6 h (Free, limite de 1 GB), até 7 dias (Launch), até 30 dias (Scale); restauração instantânea a US$ 0,20 por GB-mês. SLA de uptime só no Scale | Sim: AWS São Paulo, `aws-sa-east-1` | [preço](https://neon.com/pricing), [regiões](https://neon.com/docs/introduction/regions) |
+| **Supabase** (Postgres gerenciado) | **Free** US$ 0: 500 MB de banco, 2 projetos ativos, pausa após uma semana sem atividade. **Pro** a partir de US$ 25/mês: 8 GB de disco por projeto (depois US$ 0,125/GB) e US$ 10 de crédito de computação, que cobre uma instância Micro (1 GB de RAM, compartilhada); Small (2 GB) a US$ 15/mês. **Team** a partir de US$ 599/mês | Free: sem backup automático. Pro: backup diário retido por 7 dias. PITR é complemento de US$ 100/mês para cada 7 dias de retenção | Sim: São Paulo, `sa-east-1` | [preço](https://supabase.com/pricing), [regiões](https://supabase.com/docs/guides/platform/regions) |
+| **Segunda VPS da Hostinger só para o banco**, gerida pelo mesmo Coolify | KVM 1: US$ 6,49/mês na promoção de 24 meses, US$ 11,99/mês na renovação; KVM 2: US$ 8,79 e US$ 14,99 (ver 4.1) | Os mesmos de 2.2 e 2.3: dump agendado, sem PITR. Continua sendo um contêiner, sem réplica nem failover (ver 2.1) | Sim: a Hostinger tem data center no Brasil | [VPS da Hostinger](https://www.hostinger.com/vps-hosting), [Databases](https://coolify.io/docs/databases#network-access) |
+
+Fatos que acompanham a tabela:
+
+- Conta ilustrativa do Neon, feita aqui a partir do preço unitário: a página equipara 2 CU a 8 GB de RAM; 1 CU ligado o mês inteiro (730 h) custa 730 × 0,106 = US$ 77,38 no Launch. O valor real depende do tamanho configurado e de quanto tempo o banco fica em zero ([preço](https://neon.com/pricing)).
+- A Neon recomenda "a região mais próxima do servidor da aplicação"; a Supabase, a mais próxima dos usuários ([regiões da Neon](https://neon.com/docs/introduction/regions), [regiões da Supabase](https://supabase.com/docs/guides/platform/regions)). Em que data center está a VPS do dono é dado pendente.
+- Os planos gratuitos dormem: o Neon Free zera a computação após 5 min de ociosidade e o Supabase Free pausa o projeto após uma semana ([Neon](https://neon.com/pricing), [Supabase](https://supabase.com/pricing)).
+- Com o banco em outro servidor, a aplicação deixa de usar a Internal URL: o Postgres do Coolify não tem endpoint público por padrão e precisa de port mapping ou do "Public through TCP proxy" (ver 2.1).
+- Outros Postgres gerenciados (AWS RDS, DigitalOcean, Crunchy Bridge e afins) não foram levantados nesta pesquisa.
+
 ## 3. Cloudflare
 
 ### 3.1 Proxy e TLS
@@ -192,6 +216,57 @@ Ponto de atenção para a esteira: o **Bot Fight Mode** do plano Free não aceit
 - A Cloudflare publica um servidor MCP oficial, `https://mcp.cloudflare.com/mcp`, com "acesso à API inteira da Cloudflare, mais de 2.500 endpoints", autenticado por OAuth ou por API token no cabeçalho `Authorization` ([MCP da Cloudflare](https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/)).
 - Para DNS, o próprio Coolify já cobre o caso pelo `manage_dns` (ver 5.3).
 
+## 4. Limites de uma VPS única
+
+### 4.1 O que a VPS aguenta
+
+O plano da VPS que já existe não consta nas Notas do mapa; é **dado pendente**. Os planos à venda em 06/12/2026 ([VPS da Hostinger](https://www.hostinger.com/vps-hosting)):
+
+| Plano | vCPU | RAM | Disco NVMe | Banda | Preço promocional (24 meses, pagos adiantado) | Renovação |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| KVM 1 | 1 | 4 GB | 50 GB | 4 TB | US$ 6,49/mês (US$ 155,76) | US$ 11,99/mês |
+| KVM 2 | 2 | 8 GB | 100 GB | 8 TB | US$ 8,79/mês (US$ 210,96) | US$ 14,99/mês |
+| KVM 4 | 4 | 16 GB | 200 GB | 16 TB | US$ 12,99/mês (US$ 311,76) | US$ 28,99/mês |
+| KVM 8 | 8 | 32 GB | 400 GB | 32 TB | US$ 25,99/mês (US$ 623,76) | US$ 49,99/mês |
+
+- Todo plano inclui rede de 1 Gbps, IP dedicado, backup semanal automático gratuito (restaurável pelo painel), filtragem de DDoS (Wanguard), firewall gerenciado e API pública; há data center no Brasil ([VPS da Hostinger](https://www.hostinger.com/vps-hosting)).
+- O KVM 1 tem 1 vCPU, abaixo do mínimo de 2 núcleos que o Coolify pede só para si (ver 1.1). O piso que atende ao requisito do Coolify é o KVM 2.
+- A página diz que dá para "começar pequeno e subir de plano", sem afirmar que o upgrade preserva os dados ([VPS da Hostinger](https://www.hostinger.com/vps-hosting)).
+- Na mesma máquina rodam o Coolify, o proxy, o Next.js, a API Python, o Postgres, os builds e, se ligados, os previews. A doc do Coolify avisa que builds na mesma máquina podem deixar o servidor sem resposta (ver 1.1) e pede conferir a capacidade antes de ligar previews (ver 1.6).
+
+### 4.2 Deploy sem queda
+
+- **Rolling update** numa VPS única: o Coolify sobe o contêiner novo com o atual ainda rodando, espera o health check (se houver), espera o **drain time** (5 s por padrão, de 0 a 300) para o proxy passar a rotear para o novo, e só então para e remove o antigo. Se o novo ficar *unhealthy*, ele é removido e o atual continua ([rolling updates](https://coolify.io/docs/applications/deployments/rolling-updates)).
+- Vale para Nixpacks, Railpack, Static, Dockerfile e Docker Image. **Não vale** para Docker Compose, nem quando há porta publicada no host, nome de contêiner fixo ("Consistent name" ou Custom Container Name), IP fixo (`--ip`/`--ip6`) ou em previews ([rolling updates](https://coolify.io/docs/applications/deployments/rolling-updates)).
+- Fora dessas condições, o Coolify para o contêiner atual antes de subir o novo, e "isso causa uma interrupção enquanto o substituto inicia" ([rolling updates](https://coolify.io/docs/applications/deployments/rolling-updates)).
+- Sem health check, um contêiner que apenas iniciou conta como pronto; a doc recomenda um check HTTP ou de comando que reflita prontidão real ([rolling updates](https://coolify.io/docs/applications/deployments/rolling-updates)).
+- A própria doc limita a promessa: "Rolling updates não garantem zero downtime"; a aplicação precisa tratar o desligamento gracioso, e nem Compose nem Swarm garantem zero downtime sozinhos ([rolling updates](https://coolify.io/docs/applications/deployments/rolling-updates)).
+- Durante a troca, as duas versões do código rodam ao mesmo tempo contra o mesmo banco. Migrações de banco precisam ser compatíveis com a versão anterior, e o rollback não as desfaz (ver 1.5).
+
+### 4.3 Disponibilidade: o que se perde
+
+- **Tudo cai junto.** Coolify, proxy, Next.js, API e Postgres estão na mesma máquina, e o Postgres do Coolify é um contêiner sem réplica nem failover (ver 2.1).
+- **O que a Hostinger garante**: 99,9% de disponibilidade por mês; se falhar, o cliente pode pedir crédito de 5% da mensalidade daquele mês, usável só em produtos da Hostinger, em até 30 dias. Ficam fora a manutenção programada, interrupções causadas por scripts ou aplicações do cliente e causas fora do controle dela. O contrato foi revisto em 28/08/2026 e só exclui da garantia o serviço de GPU ([Hosting Agreement, seção 7](https://www.hostinger.com/legal/hosting-agreement)). Conta feita aqui: 0,1% de um mês de 30 dias são 43 minutos.
+- **Backup é do cliente**: "você é o único responsável por gerenciar, manter, verificar e guardar os backups" ([Hosting Agreement, seção 4](https://www.hostinger.com/legal/hosting-agreement)). O backup semanal da Hostinger (ver 4.1) deixa até sete dias de distância entre a cópia e a falha.
+- **Recuperar depois de perder a VPS** junta três peças que não se substituem: o backup da instância do Coolify (configuração, sem os dados dos bancos), os dumps do Postgres guardados fora do servidor e a `APP_KEY` da instância guardada à parte, sem a qual os dados cifrados não voltam (ver 2.2; [atualizar o Coolify](https://coolify.io/docs/core/instance-management/update)). A perda máxima de dados é o intervalo do cron de backup (ver 2.2).
+- **Atualizar o Coolify** reinicia o Coolify: "o painel pode ficar indisponível por instantes" e "deploys durante a atualização vão falhar". A atualização não mexe nas aplicações, bancos e serviços gerenciados. A checagem de versão roda de hora em hora e, com as atualizações automáticas ligadas, a aplicação é diária, à meia-noite. O canal **Custom image** fixa a versão e pausa as automáticas. O backup antes de atualizar vem ligado, mas só roda se houver um backup recorrente da instância configurado ([atualizar o Coolify](https://coolify.io/docs/core/instance-management/update)). Somado ao ritmo de versões de 1.1, fixar a versão é o que impede uma atualização no meio de um deploy dos agentes.
+- A doc de escala do Coolify não trata uma máquina só como defeito: "um único servidor bem dimensionado é mais fácil de operar do que um deploy em vários servidores", e manda acrescentar infraestrutura quando "carga, requisitos de disponibilidade ou gargalos medidos justificarem" ([escala](https://coolify.io/docs/core/infrastructure/scaling/overview)).
+
+### 4.4 Saídas possíveis
+
+| Saída | O que resolve | O que não resolve, ou exige | Custo | Fonte |
+| :-- | :-- | :-- | :-- | :-- |
+| Subir o plano da VPS | CPU, memória e disco | Disponibilidade: continua uma máquina | Diferença entre planos (ver 4.1) | [escala](https://coolify.io/docs/core/infrastructure/scaling/overview) |
+| Build no CI, com imagem num registro | Tira o build da VPS | Vira estratégia Docker Image, que fica fora da lista de rollback por registro (ver 1.5) | Preço do CI e do registro não levantado | [GitHub Actions](https://coolify.io/docs/applications/sources/github/actions) |
+| **Build server** do Coolify | Tira o build da VPS quando ele "usa CPU, memória ou disco demais" | Exige um registro de contêineres e a mesma arquitetura de CPU; não vale para Docker Compose nem Docker Image | Uma segunda VPS (ver 4.1) | [build servers](https://coolify.io/docs/core/infrastructure/servers/build-servers) |
+| Mídia e páginas públicas na Cloudflare | Tira da VPS o tráfego de mídia (R2, Images, Stream) e de páginas em cache | Não substitui a origem para o que é dinâmico | Preços em 3.3 e 3.4 | ver 3.2 e 3.3 |
+| Postgres fora da VPS | Tira o banco do ponto único; PITR pronto | Latência de rede até o banco; custo mensal | Preços em 2.5 | ver 2.5 |
+| **Multi-server deployments** | A mesma aplicação rodando em mais de um servidor | "Não distribui tráfego sozinho"; exige registro Docker; é bloqueado se a aplicação tem armazenamento persistente; não vale para Docker Compose; previews não vão para os servidores extras; banco, sessões, filas e uploads precisam ser externos; "não cria um sistema completo de alta disponibilidade" | Segunda VPS mais o balanceador | [multi-server](https://coolify.io/docs/core/infrastructure/scaling/multi-server-deployments) |
+| Balanceador externo | Distribui o tráfego e tira da rotação o servidor não saudável | "O Coolify não cria nem gerencia esse balanceador"; os health checks são configurados por quem opera | Cloudflare Load Balancing a partir de US$ 5/mês | [escala](https://coolify.io/docs/core/infrastructure/scaling/overview), [planos](https://www.cloudflare.com/plans/network-cdn/) |
+| Docker Swarm | Nada de novo: está marcado como **Deprecated**, "só como arranjo legado temporário" | Não é caminho para projeto novo | Não se aplica | [escala](https://coolify.io/docs/core/infrastructure/scaling/overview) |
+
+A doc de escala não cita Kubernetes ([escala](https://coolify.io/docs/core/infrastructure/scaling/overview)).
+
 ## 5. Automação: o que um agente faz sozinho
 
 ### 5.1 As três superfícies
@@ -240,3 +315,60 @@ Fontes por linha: [aplicações](https://coolify.io/docs/mcp/capabilities/applic
 Limites do MCP: logs completos de deploy não são devolvidos, só um resumo de até 100 linhas; `get_logs` devolve até 500 linhas; segredos (chaves privadas, segredos de S3, tokens, senhas, URLs de webhook) nunca são devolvidos; a redação de logs é "melhor esforço" ([como o MCP funciona](https://coolify.io/docs/mcp/how-mcp-works), [logs](https://coolify.io/docs/mcp/capabilities/logs), [segurança](https://coolify.io/docs/mcp/security)).
 
 Ações destrutivas exigem `confirm=true`, e a doc instrui o cliente a perguntar ao usuário antes de enviar. É um parâmetro, não um bloqueio: "um flag de confirmação não concede permissões que faltam ao token" ([segurança do MCP](https://coolify.io/docs/mcp/security#approve-changes-deliberately)). Um agente sem humano no laço pode enviar `confirm=true` sozinho; a barreira real é a permissão do token.
+
+### 5.4 O que fica fora da API e do MCP do Coolify
+
+- **Ligar a API REST** é só pela tela (ver 5.1): um passo humano, feito uma vez.
+- **Atualizar o Coolify**: a doc descreve a tela e o script de upgrade por SSH, e não documenta atualização pela API nem pelo MCP ([atualizar o Coolify](https://coolify.io/docs/core/instance-management/update)).
+- **A VPS em si** (reinício, firewall, backup, plano) é assunto da Hostinger, que inclui uma API pública em todo plano ([VPS da Hostinger](https://www.hostinger.com/vps-hosting)) e publica um servidor MCP: pacote `@hostinger/mcp`, versão hospedada em `https://mcp.hostinger.com`, token em `HOSTINGER_API_TOKEN`, Node.js 24 ou superior. O binário unificado lista 424 operações, 67 delas de VPS, atrás de três ferramentas (`search`, `execute`, `multi-execute`) ([README](https://github.com/hostinger/api-mcp-server)).
+- O mesmo servidor da Hostinger traz operações de cobrança, como `billing_orders_create-purchase` e `billing_subscriptions_renew`, e de DNS ([README](https://github.com/hostinger/api-mcp-server)). Se o token da Hostinger aceita restrição de escopo não foi conferido; sem ela, um agente com esse token alcança operações de compra.
+- **Cloudflare além do DNS** (Cache Rules, WAF, Tunnel): o `manage_dns` do Coolify não cobre; o caminho é o MCP da Cloudflare (ver 3.5).
+
+## 6. Resposta, item por item
+
+- **Coolify.** A estável é a v4.7.10; o produto saiu do beta em abril de 2026 e muda rápido (1.1). Um repo serve vários serviços de dois jeitos: uma aplicação por serviço, com Base Directory e Dockerfile, ou uma aplicação Docker Compose; o Compose perde rolling update, rollback por imagem e deploy só do que mudou (1.2). Nixpacks está em manutenção e Railpack é Beta (1.2). Variáveis têm escopo de build e de runtime, trava sem volta e gerenciadores externos (1.3). O deploy por merge sai do GitHub App, que reage ao push e não ao CI, ou de uma chamada do CI ao Deploy webhook (1.4). Rollback troca a imagem e não desfaz migração (1.5). Preview por PR existe, executa código do PR no servidor e pode herdar variáveis de produção (1.6).
+- **Banco.** O Postgres do Coolify é um contêiner, sem réplica (2.1). Backup é dump por cron, com cópia em S3 ou R2, sem PITR (2.2, 2.4); a restauração é por importação, pela tela, API ou MCP (2.3). Fora da VPS: Neon, Supabase ou uma segunda VPS, com preços em 2.5.
+- **Cloudflare.** Proxy com Full (strict) ou Tunnel, comparados em 3.1. HTML não entra no cache sem Cache Rule (3.2). Vídeo e mídia pesada pela CDN pedem R2, Images ou Stream nos planos Free, Pro e Business, e o proxy limita o upload a 100 MB (3.1, 3.3). O Free dá 5 regras de WAF e 1 de rate limiting; a tabela de 3.4 mostra o que Pro e Business acrescentam.
+- **Limites.** Numa VPS só, tudo cai junto e a garantia da Hostinger é de 99,9% ao mês (4.3). Rolling update existe sob condições e "não garante zero downtime" (4.2). As saídas, com o que cada uma exige, estão em 4.4.
+- **Automação.** API, MCP embutido e CLI cobrem o ciclo inteiro: criar projeto, aplicação e banco, variáveis, deploy, rollback, previews, backup, restauração, logs e DNS (5.1 a 5.3). API e MCP vêm desligados; um token `write` equivale a root no servidor; `confirm=true` não segura um agente (5.2, 5.3). O que fica de fora está em 5.4.
+
+## 7. Sugestão
+
+**Sugestão** (uma só; a decisão é do dono, no ticket que esta pesquisa desbloqueia, o #27): começar pelo desenho A de 1.2, com duas aplicações de Dockerfile (`web` e `api`), cada uma com Base Directory e Watch Paths, e o Postgres como recurso de banco separado do Coolify, com backup diário para o R2 e um teste de restauração.
+
+Impacto: mantém rolling update, rollback por imagem e deploy só do que mudou, que o Compose perde (1.2, 4.2), e segue a recomendação da doc de separar o ciclo de vida do banco (2.1). O custo é o build rodar na VPS, o que pede ao menos o KVM 2 e atenção ao aviso de 1.1; as saídas estão em 4.4.
+
+## 8. Requisito confirmado, hipótese e decisão pendente
+
+**Requisitos confirmados** (Notas do mapa, #2): Coolify numa VPS da Hostinger que já existe; domínio `lowprofile.dev` na Cloudflare; monorepo com Next.js, backend Python e Postgres; agentes entregam sem revisão humana, com o CI como portão.
+
+**Hipóteses** (a conferir com o dono; nada foi lido da infraestrutura dele):
+
+- A VPS tem ao menos 2 vCPU (KVM 2 ou maior).
+- A VPS está no data center do Brasil.
+- A instância do Coolify está na linha v4.7.
+
+**Decisões pendentes** (ficam para o ticket de conversa):
+
+- Desenho do deploy: uma aplicação por serviço, Compose único ou imagem construída no CI (1.2).
+- Gatilho: Auto deploy do GitHub App com proteção de branch, ou Deploy webhook chamado pelo CI (1.4).
+- Previews por PR: ligar ou não, e com que variáveis (1.6).
+- Onde mora o Postgres e qual a perda de dados aceitável (2.1 a 2.5).
+- Cloudflare: proxy ou Tunnel (3.1), plano (3.4) e onde fica a mídia dos Momentos (3.3).
+- Escopo e permissões do token dos agentes, e política de atualização do Coolify (4.3, 5.2).
+
+## 9. Sem fonte
+
+Itens sem fonte primária, ou que a fonte lida não responde:
+
+- **Capacidade em números** (requisições por segundo, usuários simultâneos) de cada plano de VPS com esta stack: nenhuma fonte primária dá; só medindo.
+- **Plano, data center e versão do Coolify** da VPS do dono: dado dele, não consultado.
+- **Upgrade de plano da Hostinger**: a página não diz se preserva dados e IP.
+- **Snapshots e backup diário da Hostinger** (existência, preço, retenção): não estão na página de planos.
+- **Preços da Hostinger em reais**: só a página em dólar foi lida.
+- **Atualização do Coolify**: a página não diz se as atualizações automáticas vêm ligadas, se o reinício do Coolify afeta aplicações, bancos e proxy em execução, nem como voltar a uma versão anterior.
+- **Tempo de restauração** de um dump ou de uma instância inteira: sem número em fonte primária.
+- **Operações de VPS do MCP da Hostinger** e o escopo do token: a lista de nomes não foi lida (o README é longo e a leitura parou antes).
+- **Preço do GitHub Actions e do `ghcr.io`** para o build fora da VPS: não levantado.
+- **Outros Postgres gerenciados** (AWS RDS, DigitalOcean, Crunchy Bridge): não levantados.
+- **Percentual do SLA do plano Scale da Neon**: a página de preço cita o SLA sem o número.
