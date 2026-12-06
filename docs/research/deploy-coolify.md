@@ -1,0 +1,170 @@
+Estado: em andamento
+
+# Deploy no Coolify, atrás da Cloudflare
+
+Pesquisa do ticket [#13](https://github.com/ThiagoPanini/lowprofile/issues/13). Data de referência: 06/12/2026.
+
+Pergunta: como um monorepo com Next.js, backend Python e Postgres vai ao ar no Coolify, atrás da Cloudflare?
+
+Convenções deste arquivo: toda afirmação traz o link da fonte primária ao lado. "Docs" sem outro qualificador é `coolify.io/docs`, lida em 06/12/2026. O que não tem fonte está listado no fim, em "Sem fonte".
+
+(Arquivo em construção: os blocos entram à medida que as fontes são conferidas.)
+
+## 1. Coolify
+
+### 1.1 Versão
+
+- A última versão estável é a **v4.7.10**, publicada em 28/11/2026 ([release](https://github.com/coollabsio/coolify/releases/tag/v4.7.10)). Existe uma **v4.8.0-rc.1** de 29/11/2026, marcada como pré-lançamento ([release](https://github.com/coollabsio/coolify/releases/tag/v4.8.0-rc.1)).
+- O Coolify saiu do beta em 27/04/2026, com a v4.0.0; a nota da versão diz que a v5 está em desenvolvimento e que a v4 continua com suporte ([release v4.0.0](https://github.com/coollabsio/coolify/releases/tag/v4.0.0)).
+- O ritmo é alto: dez versões de correção entre 09/11 e 28/11/2026 (v4.7.0 a v4.7.10), e a v4.7.0 trouxe mudanças incompatíveis na API e no comportamento padrão dos deploys por webhook ([lista de releases](https://github.com/coollabsio/coolify/releases), [release v4.7.0](https://github.com/coollabsio/coolify/releases/tag/v4.7.0)). Quem automatiza contra a API precisa fixar a versão do Coolify e ler as notas antes de atualizar.
+- Requisitos mínimos do servidor: 2 núcleos, 2 GB de RAM e 10 GB de disco livres só para o Coolify; arquiteturas amd64 e arm64; a doc pede para monitorar o uso quando builds e Coolify rodam na mesma máquina, porque "uso alto de recursos pode deixar o servidor sem resposta" ([instalação self-hosted](https://coolify.io/docs/start-with-self-hosted#3-minimum-hardware-requirements)).
+- Licença Apache-2.0 ([repositório](https://github.com/coollabsio/coolify)).
+
+### 1.2 Mais de um serviço a partir de um repo
+
+O Coolify tem cinco estratégias de build para código vindo do Git: Nixpacks, Railpack (Beta), Static, Dockerfile e Docker Compose. As quatro primeiras produzem uma imagem por aplicação; o Compose pode construir ou baixar uma imagem por serviço ([visão geral de builds](https://coolify.io/docs/applications/builds/overview)).
+
+Há dois desenhos possíveis para o monorepo do lowprofile:
+
+| | A. Uma aplicação por serviço | B. Uma aplicação Docker Compose |
+| :-- | :-- | :-- |
+| Como | Dois recursos "Application" apontando para o mesmo repo, cada um com seu **Base Directory** (por exemplo `/apps/web` e `/apps/api`) e seu Dockerfile | Um recurso "Application" com a estratégia Compose; o arquivo Compose do repo descreve `web`, `api` e, se quiser, o Postgres |
+| Monorepo | **Base Directory** define a raiz da aplicação e o contexto do build ([configuração geral](https://coolify.io/docs/applications/configuration/general)) | **Base Directory** + **Docker Compose Location**; o Compose roda a partir do Base Directory e um contexto de build que aponte para fora do repo interrompe o deploy ([Compose](https://coolify.io/docs/applications/builds/docker-compose)) |
+| Deploy só do que mudou | **Watch Paths**: um padrão por linha (`apps/api/**`), com `*`, `**`, `?` e `!`; filtra os eventos de webhook do Git. Só existe para fonte via Git App ou deploy key, não para repo público por URL ([deploys automáticos](https://coolify.io/docs/applications/deployments/automatic-deployments#limit-deployments-by-changed-paths)) | Um push reconstrói a aplicação Compose inteira |
+| Rolling update | Suportado (ver 4.2) | **Não suportado**: o Coolify roda `docker compose up` e o Compose reconcilia os serviços ([rolling updates](https://coolify.io/docs/applications/deployments/rolling-updates)) |
+| Rollback | Por imagem, pela tela ou pela API (ver 1.5) | A lista de imagens do registro não vale para Compose ([rollbacks](https://coolify.io/docs/applications/deployments/rollbacks)) |
+| Health check | Página **Healthcheck** da aplicação ou `HEALTHCHECK` no Dockerfile ([Dockerfile](https://coolify.io/docs/applications/builds/dockerfile)) | Só os definidos no Compose ou na imagem ([Compose](https://coolify.io/docs/applications/builds/docker-compose)) |
+| Build server separado | Possível | Não: Compose e Docker Image sempre constroem no servidor de deploy ([visão geral de builds](https://coolify.io/docs/applications/builds/overview)) |
+| Previews por PR | Um preview por aplicação | Um preview com todos os serviços, domínio por serviço ([previews](https://coolify.io/docs/applications/deployments/preview-deployments)) |
+
+Sobre os construtores automáticos:
+
+- **Nixpacks** está em modo de manutenção: a doc do Coolify cita a Railway dizendo que ele não está em desenvolvimento ativo e recomenda o Railpack como sucessor ([Nixpacks](https://coolify.io/docs/applications/builds/nixpacks/overview)).
+- **Railpack** é o sucessor, mas o Coolify o rotula como **Beta**; a v4.5 empacota o Railpack `0.40.1` e exige Docker Buildx no servidor ([Railpack](https://coolify.io/docs/applications/builds/railpack)).
+- **Dockerfile** é o caminho que a doc indica quando o repo precisa de "instruções de imagem determinísticas além de qualquer construtor automático" ([Railpack](https://coolify.io/docs/applications/builds/railpack)). O exemplo de Next.js da própria doc aponta para o Dockerfile oficial do repositório do Next.js, com `Ports Exposes` em `3000` ([exemplo Next.js](https://coolify.io/docs/applications/framework-examples/javascript/nextjs)).
+- O **Smart Scan** sugere a estratégia ao criar a aplicação: Compose na base tem prioridade sobre Dockerfile; lê a primeira porta `EXPOSE` ([Smart Scan](https://coolify.io/docs/applications/builds/smart-scan)).
+
+Há um terceiro caminho, descrito na doc como "External workflow": o CI (GitHub Actions) testa, constrói a imagem, publica num registro (o exemplo usa `ghcr.io`) e só então chama o Coolify, que faz o deploy de uma aplicação do tipo **Docker Image** ou de um Compose com `image:` no lugar de `build:` ([GitHub Actions](https://coolify.io/docs/applications/sources/github/actions)). Nesse caminho o build sai da VPS.
+
+### 1.3 Variáveis e segredos
+
+- Cada variável tem dois escopos independentes, **Build time** e **Runtime**; o padrão de uma variável nova é estar disponível nos dois ([variáveis](https://coolify.io/docs/applications/configuration/environment-variables#build-and-runtime-scope)).
+- Argumentos de build tradicionais podem ficar visíveis nos metadados da imagem; a doc manda usar **Docker BuildKit secrets** para valores sensíveis de build e avisa que o Next.js embute `NEXT_PUBLIC_*` no JavaScript do navegador ([variáveis](https://coolify.io/docs/applications/configuration/environment-variables#build-and-runtime-scope)).
+- **Lock** esconde o valor para sempre: depois de travada, ninguém vê nem copia o valor pela tela, pela API ou pelo MCP, e não há destravar; só substituir ([variáveis](https://coolify.io/docs/applications/configuration/environment-variables#lock-a-variable)).
+- Valores de ambiente são redigidos dos logs por padrão ("Hide all values"), inclusive nos logs devolvidos pela API e pelo MCP; a redação é "melhor esforço" ([variáveis](https://coolify.io/docs/applications/configuration/environment-variables#environment-values-in-logs)).
+- **Shared variables** em quatro níveis (time, projeto, ambiente, servidor), referenciadas como `{{environment.DATABASE_URL}}` ([variáveis](https://coolify.io/docs/applications/configuration/environment-variables#shared-variables)).
+- **Gerenciadores externos**: Doppler, Infisical e HashiCorp Vault, com referência `{{vault.KEY}}` ([variáveis](https://coolify.io/docs/applications/configuration/environment-variables#external-secret-managers)).
+- No Compose, `${VAR}` cria a variável editável no Coolify, `${VAR:?}` bloqueia o deploy enquanto estiver vazia, e nomes `SERVICE_PASSWORD_<ID>`, `SERVICE_URL_<ID>` etc. fazem o Coolify gerar senha, usuário ou domínio ([Compose](https://coolify.io/docs/applications/builds/docker-compose#environment-variables)).
+- Produção e preview têm grupos de variáveis separados (ver 1.6).
+
+### 1.4 Deploy disparado por merge
+
+Três gatilhos documentados ([deploys automáticos](https://coolify.io/docs/applications/deployments/automatic-deployments)):
+
+1. **GitHub App** (ou integração GitLab): com **Auto deploy** em "Deploy on push (webhooks)", um push no branch configurado dispara o deploy. Um merge na `main` é um push na `main`.
+2. **Webhook manual do repositório**: para repo público por URL ou deploy key; exige URL e segredo (mínimo de 16 caracteres) cadastrados no provedor ([webhooks manuais](https://coolify.io/docs/applications/deployments/manual-webhooks)).
+3. **Fluxo externo**: o CI chama o **Deploy webhook** com um token de API depois que testes e build passam; não depende do Auto deploy.
+
+Fatos que pesam para um repo em que o CI é o portão de qualidade:
+
+- O gatilho 1 reage ao push, não ao resultado do CI. A doc do caminho 3 avisa: "mantenha a chamada ao Coolify depois de testes, checagens de segurança, build da imagem e push no registro" ([GitHub Actions](https://coolify.io/docs/applications/sources/github/actions)). Com proteção de branch exigindo CI verde antes do merge, o push na `main` já passou pelo portão; sem ela, o gatilho 1 publica código não validado.
+- Desde a v4.7.0, um push mais novo cancela os deploys por webhook mais antigos que ainda estão na fila, de modo que só o último commit é construído ([release v4.7.0](https://github.com/coollabsio/coolify/releases/tag/v4.7.0)).
+- Um build de código que falha não substitui a aplicação em execução ([visão geral de deploys](https://coolify.io/docs/applications/deployments/overview)).
+- O GitHub precisa alcançar o endpoint de webhook da instância do Coolify; se não alcançar, o acesso ao repo funciona mas deploys automáticos e previews falham ([GitHub App](https://coolify.io/docs/applications/sources/github/app)).
+- **Pre-deployment** roda dentro do contêiner atual antes da troca e, se falhar, interrompe o deploy; **Post-deployment** roda no contêiner novo depois que o deploy já foi marcado como concluído, e sua falha não muda o status ([configuração geral](https://coolify.io/docs/applications/configuration/general#pre-deployment-command)). É onde cabem as migrações de banco.
+
+### 1.5 Rollback
+
+- O rollback faz o deploy de uma imagem antiga retida no servidor. "Não reverte migrações de banco, não restaura armazenamento persistente nem altera serviços externos" ([rollbacks](https://coolify.io/docs/applications/deployments/rollbacks)).
+- A disponibilidade depende da retenção de imagens (**Images to keep**); se a aplicação não publica num registro, uma imagem removida pela limpeza deixa de ser alvo de rollback ([rollbacks](https://coolify.io/docs/applications/deployments/rollbacks#image-retention)).
+- Se a aplicação publica as imagens num registro Docker, a lista passa a incluir as imagens de commit dos últimos 10 deploys de produção bem-sucedidos. Isso vale para builds a partir do Git e não vale para as estratégias Docker Image e Docker Compose ([rollbacks](https://coolify.io/docs/applications/deployments/rollbacks#images-in-a-docker-registry)).
+- Pela API: `GET /applications/{uuid}/rollback-images` lista e `POST /applications/{uuid}/rollback` executa, com um token de permissão `deploy` ([rollbacks](https://coolify.io/docs/applications/deployments/rollbacks#images-in-a-docker-registry)).
+- O rollback usa a configuração de runtime atual com a imagem antiga; variáveis e volumes alterados depois daquela imagem não voltam ([rollbacks](https://coolify.io/docs/applications/deployments/rollbacks)).
+
+### 1.6 Deploys de preview por PR
+
+- Abrir, reabrir ou atualizar um PR enfileira um preview num contêiner separado (`<uuid>-pr-<id>`), sem tocar a produção; ao fechar ou mesclar o PR, o Coolify remove os contêineres, redes e volumes que criou. Com GitHub App, ele comenta o status e o link no PR ([previews](https://coolify.io/docs/applications/deployments/preview-deployments)).
+- O domínio vem de um modelo, por padrão `{{pr_id}}.{{domain}}`, e exige um registro DNS curinga apontando para o servidor ([previews](https://coolify.io/docs/applications/deployments/preview-deployments#configure-preview-domains)).
+- **Segurança**: "um pull request pode executar código no servidor de deploy". O padrão é **Repository members only**, que bloqueia PRs de forks ([previews](https://coolify.io/docs/applications/deployments/preview-deployments#before-enabling-previews)).
+- **Variáveis**: produção e preview têm grupos separados, mas criar uma variável de produção pode criar a cópia de preview com o mesmo valor; e, em "Repository members only", um preview com ao menos uma variável de runtime própria herda os valores de produção das chaves que não têm entrada de preview ([previews](https://coolify.io/docs/applications/deployments/preview-deployments#separate-preview-variables-from-production)). Sem cuidado, o preview recebe a `DATABASE_URL` de produção.
+- **Compose**: o preview roda num projeto e rede próprios; se a aplicação usa a rede predefinida ou uma rede com `name:`/`external: true`, o nome `db` dentro do preview resolve para o contêiner de produção, e a doc manda usar `${SERVICE_NAME_DB}` ([previews](https://coolify.io/docs/applications/deployments/preview-deployments#docker-compose-preview-names)).
+- Previews não usam rolling update ([rolling updates](https://coolify.io/docs/applications/deployments/rolling-updates#settings-that-prevent-a-rolling-update)).
+- A doc pede confirmar que o servidor tem capacidade para rodar produção e previews ao mesmo tempo ([previews](https://coolify.io/docs/applications/deployments/preview-deployments#before-enabling-previews)).
+- Pela API: `POST /applications/{uuid}/previews` abre ou refaz um preview; abrir um novo exige `write` além de `deploy` ([previews](https://coolify.io/docs/applications/deployments/preview-deployments#manage-previews-through-the-api)).
+
+## 2. Banco
+
+### 2.1 Postgres gerenciado pelo Coolify
+
+- O Coolify cria o Postgres como **um contêiner avulso** no servidor e na rede escolhidos, com senha gerada, volume persistente, URL interna de conexão e health check ([PostgreSQL](https://coolify.io/docs/databases/postgresql)).
+- Imagens oferecidas: PostgreSQL 18 (padrão, `postgres:18-alpine`), 17 e 16, mais Supabase PostgreSQL, PostGIS e PGVector ([PostgreSQL](https://coolify.io/docs/databases/postgresql#default-configuration)).
+- "Um contêiner, não um cluster": replicação, failover e topologias de vários nós não fazem parte do recurso; para isso a doc aponta um Service em Compose ou um banco externo ([Databases](https://coolify.io/docs/databases#what-you-still-own)).
+- O banco novo não tem endpoint público. Aplicações na mesma rede de destino usam a **Internal URL** (`postgres://<user>:<senha>@<contêiner>:5432/<db>`); expor para fora exige port mapping ou o "Public through TCP proxy" ([Databases](https://coolify.io/docs/databases#network-access)).
+- A doc recomenda manter banco e aplicação como recursos separados, "para que contêineres e deploys tenham ciclos de vida separados" ([escolher um banco](https://coolify.io/docs/databases/choose-a-database)). Isso pesa contra pôr o Postgres dentro do Compose da aplicação.
+- Trocar a imagem para outra versão maior em produção exige o procedimento de upgrade do motor e um backup verificado ([escolher um banco](https://coolify.io/docs/databases/choose-a-database#choose-a-version-and-image)).
+
+### 2.2 Backup
+
+- Backup agendado por cron (ou `hourly`, `daily`, `weekly`...) roda `pg_dump` (formato custom, por banco) ou `pg_dumpall` (gzip, todos os bancos) dentro do contêiner e grava em `/data/coolify/backups` no próprio servidor ([backups](https://coolify.io/docs/databases/backups)).
+- Cópia fora do servidor: armazenamento compatível com S3 (guias para Amazon S3, Cloudflare R2, Neon e Supabase; a lista inclui Backblaze B2, Hetzner, Wasabi e outros) ou SFTP/FTPS/WebDAV; um agendamento pode ter vários destinos ([S3](https://coolify.io/docs/core/s3-storage/overview)). Para o R2: bucket criado antes, token "Object Read & Write" ([R2](https://coolify.io/docs/core/s3-storage/r2)).
+- Retenção local e remota independentes: **Backups to keep**, **Days to keep**, **Maximum storage (GB)**; `0` significa sem limite ([backups](https://coolify.io/docs/databases/backups#store-backups-locally)).
+- **Não é point-in-time recovery**: "restaurar devolve aquela cópia, não um momento arbitrário entre execuções" ([Databases, FAQ](https://coolify.io/docs/databases#faq)). A perda máxima de dados é o intervalo do cron.
+- O backup só roda com o banco em execução; se estiver parado, a execução é pulada. Falha notifica o time na primeira vez e depois no máximo uma vez por dia ([backups](https://coolify.io/docs/databases/backups#scheduling-and-failed-executions)).
+- "Um backup bem-sucedido só prova que o Coolify criou um arquivo": a doc manda restaurar uma cópia num banco descartável antes de confiar ([backups](https://coolify.io/docs/databases/backups)).
+- O **backup da instância** do Coolify guarda projetos, recursos, configurações e histórico de deploy; **não** guarda os dados dos bancos ([Databases, FAQ](https://coolify.io/docs/databases#faq)).
+
+### 2.3 Restauração
+
+- **Import backup** na página Backups, com o banco em execução; aceita arquivo enviado, caminho absoluto no servidor ou arquivo num armazenamento de backup. Para Postgres: dumps SQL, arquivos custom e tar, e dumps de todos os bancos ([restore](https://coolify.io/docs/databases/restore)).
+- A restauração de Postgres roda numa transação; "Replace objects that already exist" e "Keep owners and privileges" vêm desligados ([restore](https://coolify.io/docs/databases/restore#review-restore-options)).
+- A doc manda parar as escritas da aplicação e tirar um backup separado do alvo antes de importar ([restore](https://coolify.io/docs/databases/restore)).
+- Pela API: `POST /databases/{uuid}/imports` (fontes `upload`, `server` ou `s3`), com `write` e, para caminho no servidor, também `deploy`; `GET /databases/{uuid}/imports/{activity_id}` acompanha ([restore](https://coolify.io/docs/databases/restore#import-through-the-api)).
+
+## 5. Automação: o que um agente faz sozinho
+
+### 5.1 As três superfícies
+
+| Superfície | O que é | Fonte |
+| :-- | :-- | :-- |
+| **API REST** | `https://<domínio-do-coolify>/api/v1`, token Bearer; health check público em `/api/health` | [API](https://coolify.io/docs/api/overview) |
+| **MCP oficial** | Servidor MCP embutido no Coolify, em `/mcp`, Streamable HTTP, mesmo token da API; a doc traz o comando `claude mcp add --transport http coolify https://<domínio>/mcp --header "Authorization: Bearer ..."` | [MCP](https://coolify.io/docs/mcp/overview), [Claude Code](https://coolify.io/docs/mcp/clients/claude-code) |
+| **CLI** | `coolify`, com comandos para app, banco, serviço, deploy, servidor, DNS e tokens | [CLI](https://coolify.io/docs/cli/what-is-the-coolify-cli) |
+
+Em instância self-hosted, **API e MCP vêm desligados**: cada um tem seu interruptor em **Settings > Advanced > API and MCP**. Habilitar a API REST é só pela tela (`POST /api/v1/enable` foi removido); o MCP pode ser habilitado pela API por um token `write`/`root` do time raiz ([allowlist](https://coolify.io/docs/api/ip-allowlist), [setup do MCP](https://coolify.io/docs/mcp/setup)).
+
+### 5.2 Permissões do token
+
+Seis níveis: `read`, `read:sensitive`, `write`, `delete`, `deploy`, `root`. `write` não inclui `delete` desde a v4.6.0 ([permissões](https://coolify.io/docs/api/permissions)). O token pode ser limitado a projetos, ambientes ou recursos escolhidos, tem validade de 7 dias a "Never" e pode ser pausado, rolado ou revogado ([tokens](https://coolify.io/docs/core/security/credentials/api-tokens)).
+
+Dois avisos da própria doc que pesam para agentes sem revisão humana:
+
+- "Um limite não é uma fronteira de servidor. Um token com `write` pode fazer o deploy de um Compose com bind mounts do sistema de arquivos do host ou contêineres privilegiados. Ele tem, portanto, acesso root a todo servidor que roda um recurso dentro do seu escopo" ([permissões](https://coolify.io/docs/api/permissions#access)).
+- "Conceder `write` também permite alterar variáveis de ambiente, comandos agendados, configurações do proxy e notificações. Conceder `delete` permite apagar recursos e seus dados" ([segurança do MCP](https://coolify.io/docs/mcp/security)).
+
+Limites de taxa: 200 requisições por minuto na API geral; 30 requisições com falha por minuto por token antes de um bloqueio de 1, 5 e 15 minutos; o endpoint `/mcp` não entra nessa contagem ([rate limits](https://coolify.io/docs/api/rate-limits)).
+
+### 5.3 O que o MCP cobre
+
+Ferramentas documentadas, com a permissão exigida ([capacidades](https://coolify.io/docs/mcp/capabilities/overview)):
+
+| Tarefa | Ferramenta MCP | Permissão |
+| :-- | :-- | :-- |
+| Criar projeto e ambiente | `manage_project` | `write` |
+| Criar aplicação a partir do GitHub App, deploy key, Dockerfile ou imagem | `create_application` | `write` (+`deploy` para `instant_deploy`) |
+| Criar o Postgres | `create_database` (`postgresql`) | `write` |
+| Variáveis de ambiente | `manage_env`, `manage_shared_env`; `list_env_keys` nunca devolve valores | `write`; valores só com `read:sensitive` e dono admin |
+| Deploy, cancelar, reiniciar | `deploy`, `cancel_deployment`, `control` | `deploy` |
+| Rollback | `list_rollback_images`, `rollback_application` | `deploy`, com `confirm=true` |
+| Previews | `manage_preview` | `deploy`/`write`/`delete` |
+| Backup do banco | `manage_backup` (`create`, `backup_now`), `manage_s3_storage` | `write`, `deploy` |
+| Restauração | `manage_database` `import`, `get_database_import` | `write` e `deploy`, com `confirm=true` |
+| Logs e diagnóstico | `get_logs`, `get_deployment`, `list_unhealthy_resources`, prompts `troubleshoot_application` e `explain_failed_deploy` | `read:sensitive` |
+| DNS na Cloudflare | `manage_dns`, `manage_integration_tokens` | `write`; só admin/owner para tokens |
+| Proxy do servidor | `manage_proxy` | `write` e `deploy` |
+| Métricas do servidor | `get_server_metrics` | `read` |
+
+Fontes por linha: [aplicações](https://coolify.io/docs/mcp/capabilities/applications), [bancos](https://coolify.io/docs/mcp/capabilities/databases), [deploys](https://coolify.io/docs/mcp/capabilities/deployments), [ambiente e storage](https://coolify.io/docs/mcp/capabilities/environment-and-storage), [integrações](https://coolify.io/docs/mcp/capabilities/integrations), [logs](https://coolify.io/docs/mcp/capabilities/logs), [servidores](https://coolify.io/docs/mcp/capabilities/servers), [projetos](https://coolify.io/docs/mcp/capabilities/projects).
+
+Limites do MCP: logs completos de deploy não são devolvidos, só um resumo de até 100 linhas; `get_logs` devolve até 500 linhas; segredos (chaves privadas, segredos de S3, tokens, senhas, URLs de webhook) nunca são devolvidos; a redação de logs é "melhor esforço" ([como o MCP funciona](https://coolify.io/docs/mcp/how-mcp-works), [logs](https://coolify.io/docs/mcp/capabilities/logs), [segurança](https://coolify.io/docs/mcp/security)).
+
+Ações destrutivas exigem `confirm=true`, e a doc instrui o cliente a perguntar ao usuário antes de enviar. É um parâmetro, não um bloqueio: "um flag de confirmação não concede permissões que faltam ao token" ([segurança do MCP](https://coolify.io/docs/mcp/security#approve-changes-deliberately)). Um agente sem humano no laço pode enviar `confirm=true` sozinho; a barreira real é a permissão do token.
