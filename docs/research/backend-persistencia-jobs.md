@@ -46,4 +46,42 @@ Versões e datas lidas na API JSON do PyPI (`https://pypi.org/pypi/<pacote>/json
 | [redis-py](https://pypi.org/project/redis/) | 8.2.0 | 23/11/2026 | 3.11 | n/d |
 | [valkey-py](https://pypi.org/project/valkey/) | 6.2.0 | 12/10/2026 | 3.11 | n/d |
 
+## 1. Banco
+
+**Hipótese do ticket:** Postgres. **Resultado: a hipótese se sustenta nos fatos abaixo; nenhuma fonte a contesta para este produto.** O que a pesquisa acrescenta é qual versão e o que o Postgres passa a cobrir além de guardar dados.
+
+### 1.1 Estado do Postgres em dezembro de 2026
+
+- A versão maior atual é a **19**, lançada em **19/11/2026** (19.0); a **18** está na 18.7 e tem suporte até 14/11/2030; a 19, até 19/11/2031. Cada versão maior recebe 5 anos de suporte. Fonte: [política de versões](https://www.postgresql.org/support/versioning/) e [notas da 19](https://www.postgresql.org/docs/19/release-19.html).
+- O seletor de imagens do Coolify lista **PostgreSQL 18, 17 e 16**, além das imagens Supabase, PostGIS e PGVector; a 19 não aparece na documentação lida em 06/12/2026. Fonte: [Coolify, PostgreSQL](https://coolify.io/docs/databases/postgresql).
+- O Coolify cria o Postgres como banco de um clique, com volume persistente, URL interna e **backup agendado com envio a armazenamento compatível com S3**; a própria página avisa que o backup local mora no mesmo servidor do banco. Fonte: [Coolify, Databases](https://coolify.io/docs/databases).
+- Novidades da 18 que pesam aqui: `uuidv7()` nativo (UUID ordenável no tempo, bom para chave primária), I/O assíncrono, colunas geradas virtuais e `OLD`/`NEW` em `RETURNING`. Fonte: [notas da 18](https://www.postgresql.org/docs/18/release-18.html).
+- Novidades da 19 que pesam aqui: `REPACK (CONCURRENTLY)`, e o `NOTIFY` passou a acordar só os backends que escutam o canal ("Previously most backends were woken by NOTIFY"), o que barateia fila e tempo real por `LISTEN/NOTIFY`. Fonte: [notas da 19](https://www.postgresql.org/docs/19/release-19.html).
+- A 19 **não** traz consulta de grafo (SQL/PGQ, `GRAPH_TABLE`): as notas não citam o recurso e as páginas `sql-create-property-graph` e `ddl-property-graphs` da documentação da 19 respondem 404 (conferido em 06/12/2026).
+
+### 1.2 O que o produto pede e o que o Postgres entrega
+
+| Necessidade do lowprofile | Recurso do Postgres | Fonte |
+|---|---|---|
+| Perfis, Momentos, reações e comentários com integridade | Tabelas relacionais, chaves estrangeiras, constraints | [Constraints](https://www.postgresql.org/docs/19/ddl-constraints.html) |
+| Relações entre pessoas (quem segue quem) | Tabela de arestas; travessia de vários saltos com `WITH RECURSIVE` e detecção de ciclo (`CYCLE`) | [Queries WITH](https://www.postgresql.org/docs/19/queries-with.html) |
+| Carga variável das Integrações (resposta do Spotify e do GitHub) | `jsonb` com índice GIN | [JSON Types](https://www.postgresql.org/docs/19/datatype-json.html) |
+| Busca por nickname ou texto | Full-text search embutido | [Full Text Search](https://www.postgresql.org/docs/19/textsearch.html) |
+| Fila de jobs sem outro serviço | `SELECT ... FOR UPDATE SKIP LOCKED`: a documentação diz que serve "to avoid lock contention with multiple consumers accessing a queue-like table" | [SELECT](https://www.postgresql.org/docs/19/sql-select.html) |
+| Aviso entre processos (job novo, evento de tempo real) | `LISTEN`/`NOTIFY`, entregue só no commit; payload menor que 8000 bytes | [NOTIFY](https://www.postgresql.org/docs/19/sql-notify.html) |
+
+Os arquivos de mídia dos Momentos (foto e vídeo) não entram nessa conta: o banco guarda os metadados; onde ficam os bytes é assunto de armazenamento de objetos, fora deste ticket.
+
+### 1.3 Alternativas e onde cada uma perde ou ganha
+
+- **SQLite.** O próprio projeto diz que serve a "most low to medium traffic websites" e que qualquer site abaixo de 100 mil acessos por dia "should work fine"; aceita um escritor por vez por arquivo ([Appropriate Uses For SQLite](https://www.sqlite.org/whentouse.html)). Em volume, sobra para duas contas. Perde em três pontos concretos: (a) no Coolify o SQLite é banco **experimental** ([Databases](https://coolify.io/docs/databases)); (b) API e worker em contêineres separados teriam de dividir o mesmo arquivo por volume; (c) tira da mesa toda a família de filas em Postgres da seção 3, e não tem `LISTEN/NOTIFY`.
+- **MySQL e MariaDB.** São bancos de um clique no Coolify, com backup agendado ([Databases](https://coolify.io/docs/databases)). Atendem ao modelo relacional. Perdem porque as filas em banco vivas em Python (Procrastinate, PgQueuer, Oban, Chancy, DBOS) são todas feitas para Postgres (seção 3). Comparação de recursos SQL entre os dois bancos não foi aprofundada.
+- **MongoDB.** Também é de um clique no Coolify. O produto é relacional por natureza (pessoa segue pessoa, reação pertence a Momento, comentário pertence a Momento e a pessoa), e o `jsonb` cobre a parte de documento. Não aprofundado.
+- **Banco de grafo (Neo4j e afins).** Não está na lista de bancos de um clique do Coolify ([Databases](https://coolify.io/docs/databases)); entraria como Docker Compose próprio. O caso de uso que o justifica é travessia de muitos saltos em volume (recomendação de quem seguir, por exemplo), que o MVP de duas contas não tem; até lá, `WITH RECURSIVE` cobre. Preço e limites do Neo4j não foram levantados.
+
+### 1.4 Proporção
+
+- **Proporcional ao MVP:** um Postgres de um clique no Coolify, na mesma VPS, com backup agendado para fora do servidor. Um banco só para dados, fila e avisos.
+- **Só se paga em escala:** réplica de leitura, pooler de conexões (PgBouncer), particionamento, banco gerenciado fora da VPS e banco de grafo. Preços de Postgres gerenciado não foram levantados neste ticket.
+
 _(achados entram abaixo, bloco a bloco)_
