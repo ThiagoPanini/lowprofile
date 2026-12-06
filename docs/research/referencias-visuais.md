@@ -111,4 +111,102 @@ Sondagem do CSS/JS público dos sites (script próprio, contagem de assinaturas)
 - Linear (https://linear.app/): easing dominante `cubic-bezier(.32,.72,0,1)` (7 ocorrências); durações mais comuns 160 ms (39), 120 ms (11), 100 e 200 ms (7 cada); `mask-image` 119, `linear-gradient` 193, `radial-gradient` 82, `box-shadow` 82, `color-mix` 75, `@property` 54, `prefers-reduced-motion` 42, `tabular-nums` 28, `backdrop-filter` 20, view transitions 13; raio mais comum 8 px (36) e 4 px (17); `letter-spacing: -.022em`; fontes Inter Variable e Berkeley Mono.
 - Raycast (https://www.raycast.com/): easing dominante `cubic-bezier(.23,1,.32,1)` (21), depois `.4,0,.22,.96` (7) e `.16,1,.3,1` (6); durações 300 ms (88), 200 ms (46), 150 ms (23); `box-shadow` 167, `linear-gradient` 171, `mask-image` 140, `radial-gradient` 89, `backdrop-filter` 63; raios 4, 6, 10 e 8 px.
 
-(continua)
+### Bloco 4: movimento por site, layout de hero e leitura das fontes da web
+
+Mesma sondagem, estendida em 06/12/2026 a mais 15 sites (HTML da home, até 15 arquivos CSS e 25 JS por site; conta assinaturas no código público, não uso em tela; utilitários de Tailwind inflam as contagens de CSS):
+
+- Unkey (https://www.unkey.com/): Next.js; sem GSAP, Lenis ou WebGL; CSS `cubic-bezier(.4,0,.2,1)`; durações 300 e 150 ms; `box-shadow` 22, `color-mix` 17, `radial-gradient` 8, `mask-image` 6, `prefers-reduced-motion` 2; tracking -.01 e -.02em; raio .25 e .375rem.
+- Resend (https://resend.com/): Next.js; sem GSAP, Lenis ou WebGL; CSS `cubic-bezier(.4,0,.2,1)` (83) e `.36,.66,.6,1` (12); durações 150 ms (68), 200 (18), 300 (12); `color-mix` 1108, `linear-gradient` 377, `box-shadow` 215, `backdrop-filter` 116, `mask-image` 114, `radial-gradient` 68, `mix-blend-mode` 30, `prefers-reduced-motion` 15, `animation-timeline` 8.
+- Liveblocks (https://liveblocks.io/): Next.js; sem GSAP ou Lenis; CSS `0,0,.2,1` (17), `.4,0,.2,1` (13), `.16,1,.3,1` (11); durações 150 ms (28), 300 (10), 100 (9); `linear-gradient` 177, `box-shadow` 152, `mask-image` 142, `radial-gradient` 37, `backdrop-filter` 26, `prefers-reduced-motion` 8.
+- Frames (https://withframes.com/): página estática de 19 KB de CSS; `<video>`; `linear-gradient` 6, `backdrop-filter` 1; sem transições declaradas.
+- Hypra (https://hypra.studio/): nenhuma biblioteca de animação detectada (44 KB de JS); `<video>` e `<canvas>`; CSS `cubic-bezier(0.2,0.7,0.2,1)`; durações 160 e 420 ms; `box-shadow` 115, `backdrop-filter` 31, `linear-gradient` 30, `mask-image` 18, `clip-path` 14, `conic-gradient` 5, `prefers-reduced-motion` 9, `tabular-nums` 9; tracking em px (-0,16 / -0,14 / -0,1).
+- basement.studio (https://basement.studio/): Next.js + three.js + React Three Fiber (contexto WebGL) + Motion; CSS `.4,0,.2,1` (14); 150 ms (13); JS com durações 0,3 / 0,4 / 0,8 s; tracking -.03em (12), -.04em (11), -.02em (6); `box-shadow` 26, `prefers-reduced-motion` 2.
+- Framer (https://www.framer.com/): runtime próprio da Framer; curva `.44,0,.56,1`; durações 0,4 s (39) e 1 s (34); tracking -.04em; raio 8 px (29); `linear-gradient` 61, `mask-image` 12.
+- Good Fella (https://good-fella.com/): Next.js + GSAP + SplitText + Lenis + Motion; eases `power3.out` (10), `power2.out` (10), `power3.inOut` (8); durações 0,5 s (27), 0,6 (14), 0,8 (12); CSS `.33,1,.68,1`; tracking -.05em; `backdrop-filter` 8, `prefers-reduced-motion` 1.
+- Diegovz (https://diegovz.com/): Lottie + `<canvas>`; 105 `@keyframes`; CSS `0.3,0,0.7,1` (22); durações 500 ms (36), 300 (25), 700 (24); `backdrop-filter` 68, `clip-path` 36.
+- Huge (https://www.hugeinc.com/): Next.js + GSAP + Lenis + `<video>`; CSS `cubic-bezier(.625,.05,0,1)` (13); durações 300 ms (8), 200 (4), 500 (3); JS `power2.out` (6), `power2.inOut` (5), `power4.inOut` (4), durações 0,8 / 0,4 / 0,6 s; tracking -.05em (8); `prefers-reduced-motion` 18; `backdrop-filter` 19.
+- Studio Primal (https://www.studioprimal.com/): Webflow + GSAP + SplitText + Lenis + Barba + Lottie + `<video>`; JS `power2.out` (12); CSS `0,.6,.355,1`; `backdrop-filter` 22, `linear-gradient` 16; nenhuma ocorrência de `prefers-reduced-motion` no CSS.
+- Lando Norris (https://landonorris.com/): Webflow + GSAP + SplitText + Lenis + three.js (WebGL) + Rive; 6,2 MB de JS nos 13 arquivos lidos; JS `power2.out` (144), `power2.inOut` (62), `expo.inOut` (48); durações 0,5 s (87), 2 s (75), 0,6 (56); CSS `.19,1,.22,1`; `clip-path` 36, `mask-image` 18, `mix-blend-mode` 8; nenhuma ocorrência de `prefers-reduced-motion` no CSS.
+- Eliot Besson (https://www.eliotbesson.com/): Webflow + GSAP + Lenis + Lottie + `<video>`; CSS `cubic-bezier(.16,1,.3,1)` (49); durações 200 ms (7), 250 (3); JS 500 / 650 / 700 ms; `backdrop-filter` 16; nenhuma ocorrência de `prefers-reduced-motion` no CSS.
+- Artem Astakhov (https://hiartem.com/): site Framer; curva `.44,0,.56,1` (9); durações 0,4 s (45); raio 8 px (17); `mix-blend-mode` 7.
+- United Carriers (https://unitedcarriers.com/): Webflow + GSAP + Lenis + Barba + `<video>` + `<canvas>`; CSS `.445,.05,.55,.95` (26); durações 400 ms (114), 300 (24), 500 (15); JS `power3.inOut` (17), `circ.inOut` (6); `mask-image` 16, `clip-path` 14; nenhuma ocorrência de `prefers-reduced-motion` no CSS.
+
+Layout de hero (`get_website_sections`, `sectionType=hero`):
+
+- basement.studio: 1 coluna, densidade 0,78; a captura do hero é uma cena 3D navegável, com o título Geist 87 px peso 600 por cima; sem borda, sombra ou gradiente. https://www.a1.gallery/website/basement-studio
+- Studio Primal: alinhamento central, 1 coluna, densidade 0,61; título Greed Narrow 107 px peso 500, lh 0,87, com metade da frase em #fefe00; corpo Neue Montreal 23 px peso 600 num bloco deslocado à direita; padding superior 139; gap 107; container 1372. https://www.a1.gallery/website/studio-primal
+- Raycast (a única seção de hero medida é de uma subpágina): central, 1 coluna, densidade 0,27; Inter 40 px peso 500, lh 1,15; container 544. https://www.a1.gallery/website/raycast
+
+### Bloco 5: Linear e Raycast, grades escuras, capturas, fontes e Baseline conferido
+
+Bibliotecas de Linear e Raycast (mesma sondagem, só a home): as duas rodam em Next.js e não trazem GSAP, Lenis, WebGL nem Motion nos arquivos lidos (605 KB e 1.834 KB de JS). `prefers-reduced-motion` no CSS: 8 e 12 ocorrências nesta leitura; a contagem maior registrada acima (42 no Linear) veio de um conjunto de arquivos diferente.
+
+Fonte da Hypra: os tokens da A1 devolvem o nome ofuscado (". Medium" / ". Book"). O CSS do site declara "Hypra Sans" e carrega `c-book`, `c-regular`, `c-medium`, `c-light`, `hypra-display-regular`, `dot-*`, `fragment-mono-400` e `inter-400`. O nome comercial TWK Continental, registrado no bloco 1, não aparece no CSS: fica como não confirmado.
+
+Grades de trabalhos em sites escuros do tipo portfolio (`search_sections`, "dark", `sectionType=portfolio`, `websiteType=portfolio`):
+
+- David Rinman (https://www.a1.gallery/website/david-rinman): #000000 / #ffffff; Monument Grotesk 22 px peso 400, lh 1,2; 3 colunas; gap 10; container 1024.
+- Petar Zeman (https://www.a1.gallery/website/petar-zeman): #121110 / #f0ebe6; IBM Plex Sans 21 / 14 px, tracking -0,006em; 3 colunas.
+- Debut Studio (https://www.a1.gallery/website/debut-studio): #0a0a0a / #f7f7f7; General Sans 36 / 16 px, lh 1,4; 1 coluna; gap 128; raio 10; borda.
+- Samuel Scalzo (https://www.a1.gallery/website/samuel-scalzo): #161616 / #919191; PP Neue Montreal 14 px; lista em 1 coluna, densidade 0,67; raio 10; gap 10; borda; os rótulos seguem o molde "PROJECT /01 BRANDING — WEB DESIGN — ART DIRECTION", com "→" depois de cada nome.
+- Primary Works (https://www.a1.gallery/website/primary-works): grade escura irregular, com imagens de tamanhos diferentes e muito vazio entre elas (captura); sem tokens medidos.
+
+O que as capturas da A1 mostram (`compare_websites` com imagem):
+
+- Linear (https://www.a1.gallery/website/linear-2026): título de duas linhas alinhado à esquerda, uma linha de apoio pequena, e a interface do próprio produto dentro de uma moldura com um clarão cinza suave por baixo; depois uma faixa de logos e um parágrafo grande em dois tons (branco e cinza).
+- Hypra (https://www.a1.gallery/website/hypra): hero centralizado, título em cinza claro; três faixas de cartões de imagem de cantos arredondados, de borda a borda, que escurecem até sumir no preto; parágrafo grande em dois tons.
+- Huge (https://www.a1.gallery/website/huge): "Hello." gigante alinhado à esquerda, sobre um "H" inflável em 3D na cor do acento; segunda frase com uma única palavra em #ff0090; coluna de links com "→".
+- Eliot Besson (https://www.a1.gallery/website/eliot-besson): título centralizado em caixa alta condensada; rótulos pequenos em caixa alta monoespaçada; fileira de seis miniaturas; o menu traz "Templates".
+
+Eixos das famílias gratuitas no Google Fonts (https://fonts.google.com/metadata/fonts, lido em 06/12/2026):
+
+| Família | Eixos |
+| --- | --- |
+| Inter | opsz 14 a 32, wght 100 a 900 |
+| Geist | wght 100 a 900 |
+| Geist Mono | wght 100 a 900 |
+| Mona Sans | wdth 75 a 125, wght 200 a 900 |
+| Instrument Sans | wdth 75 a 100, wght 400 a 700 |
+| Bricolage Grotesque | opsz 12 a 96, wdth 75 a 100, wght 200 a 800 |
+| Archivo | wdth 62 a 125, wght 100 a 900 |
+| DM Sans | opsz 9 a 40, wght 100 a 1000 |
+| Manrope | wght 200 a 800 |
+| Figtree | wght 300 a 900 |
+
+Preço das pagas, como a página de cada fundição mostra em 06/12/2026:
+
+- Neue Montreal: "Licenses start at $40". https://pangrampangram.com/products/neue-montreal
+- Greed: "Buy Starting 75 €"; a família de 12 estilos aparece com os valores 360 € e 900 €. https://displaay.net/typeface/greed/
+- Matter: "Buy Starting 55 €"; a família de 16 estilos aparece com os valores 352 € e 880 €. https://displaay.net/typeface/matter/
+- Arges: a página só mostrou a assinatura "Font Pack, from 9€ a month". https://blazetype.eu/typefaces/arges
+- Não medido: qual dos dois valores de Greed e Matter é o preço com desconto, o que cada licença cobre (web, tráfego), e os preços de TWK Continental, GT Walsheim, Suisse, Aktiv Grotesk, Helvetica Now, Favorit, Articulat CF e BT Steinhart.
+
+Baseline conferido de novo nos arquivos `.yml.dist` do web-features (https://github.com/web-platform-dx/web-features/tree/main/features), em 06/12/2026:
+
+| Recurso | Estado | Desde | Suporte |
+| --- | --- | --- | --- |
+| Scroll-driven animations | newly available | 27/10/2026 | Chrome 115, Firefox 159, Safari 26 |
+| View Transitions (mesmo documento) | newly available | 14/10/2025 | Chrome 111, Firefox 144, Safari 18 |
+| View Transitions entre documentos | fora do Baseline | - | Chrome 126, Safari 18.2, sem Firefox |
+| `backdrop-filter` | newly available | 16/09/2024 | Chrome 76, Firefox 103, Safari 18 |
+| `@property` | newly available | 09/07/2024 | Chrome 85, Firefox 128, Safari 16.4 |
+| `text-wrap: balance` | widely available | 13/11/2026 | Chrome 114, Firefox 121, Safari 17.5 |
+| `color-mix()` e oklab | widely available | 09/11/2025 | Chrome 111, Firefox 113, Safari 16.2 / 15.4 |
+
+`prefers-reduced-motion` no JS dos sites de maior movimento (ocorrências; no CSS de quatro deles a contagem é zero): Huge 13, Good Fella 15, Studio Primal 9, basement.studio 6, United Carriers 3, Eliot Besson 2, Lando Norris 1. A ocorrência pode ser da própria biblioteca; o comportamento real com a preferência ligada não foi medido.
+
+Contraste WCAG, pares adicionais (mesma fórmula):
+
+- Texto principal: Raycast #ffffff em #07080a = 20,0:1; Huge #ffffff em #0d0b0a = 19,6:1; Eliot Besson #fafafa em #0d0d0d = 18,6:1; basement #e6e6e6 em #000 = 16,8:1; Good Fella #eeeeee em #141314 = 16,0:1; Lando Norris #dde1d2 em #282c20 = 10,7:1.
+- Texto secundário e terciário: Framer #999999 = 7,4:1; Lando Norris #b9bbad = 7,3:1; Liveblocks #918d8d = 6,4:1; Samuel Scalzo #919191 em #161616 = 5,7:1; Liveblocks #635f5f = 3,3:1; Hypra #474747 = 2,3:1.
+- Degrau de superfície: Hypra #111111 em #000 = 1,11:1; Studio Primal #262626 em #000 = 1,39:1; Raycast #2f3031 em #07080a = 1,52:1; basement #2e2e2e em #000 = 1,55:1.
+- Acentos: Composio #3fffdd em #0f0f0f = 15,1:1.
+
+Trechos das fontes da web que sustentam a síntese (lidos em 06/12/2026):
+
+- Anthropic, blog: sem orientação, um modelo "will almost always conform to Inter fonts, purple gradients on white backgrounds, and minimal animations"; a causa apontada é "distributional convergence". https://claude.com/blog/improving-frontend-design-through-skills
+- Anthropic, skill frontend-design: lista os agrupamentos em que o design gerado por IA cai hoje, entre eles "a near-black background with a single bright acid-green or vermilion accent", "the SaaS-card kit: content chopped into identical rounded cards, one border-radius on everything regardless of hierarchy, the same soft grey shadow [...] and gradient washes as decoration" e o "template chrome": rótulo em caixa alta espaçada sobre cada título, pontos medianos entre metadados, travessão espaçado em rótulos, "tinted near-black (#0B0B0B, #111) standing in for black", monoespaçada para rótulos pequenos e "→" em links. Também: "fade-and-slide-up entrances on each section and hover transitions on every card are the generic default and read as AI-generated"; destacar uma palavra do título com cor ou peso é um dos sinais mais comuns; "Spend your boldness in one place". E a ressalva: "All traits are legitimate for some briefs, but they are defaults rather than choices". https://github.com/anthropics/claude-plugins-official/blob/main/plugins/frontend-design/skills/frontend-design/SKILL.md
+- Vercel, Web Interface Guidelines: "Layered shadows. Mimic ambient + direct light with at least two layers"; "Crisp borders. Combine borders & shadows; semi-transparent borders improve edge clarity"; "Nested radii. Child radius ≤ parent radius & concentric"; "Hue consistency"; "Optical alignment. Adjust ±1px when perception beats geometry"; "Deliberate alignment"; "Tabular numbers for comparisons"; "Never transition: all"; "Compositor-friendly" (animar `transform` e `opacity`); "Necessity check. Only animate when it clarifies cause & effect or when it adds deliberate delight"; "Interruptible"; "Honor prefers-reduced-motion"; "Prefer CSS > Web Animations API > JavaScript libraries"; "Minimum contrast. Prefer APCA over WCAG 2". https://vercel.com/design/guidelines
+- Emil Kowalski: "The best type of easing for this purpose is ease-out"; "Your animations should also usually be shorter than 300ms"; "It's easy to start adding animations everywhere. The user then becomes overwhelmed and animations lose their impact"; animar com `transform` e `opacity`. https://emilkowal.ski/ui/great-animations
+- Linear: o tema inteiro sai de três variáveis ("base color, accent color, and contrast") no espaço LCH; o redesenho reduziu "visual noise", alinhou rótulos, ícones e botões, e adotou Inter Display nos títulos "to add more expression". https://linear.app/now/how-we-redesigned-the-linear-ui
+- GSAP: "GSAP is now 100% free for all users, thanks to Webflow's support", com a biblioteca inteira incluída. https://gsap.com/pricing/
