@@ -1,4 +1,4 @@
-Estado: em andamento
+Estado: concluída
 
 # Governança do repo para agentes autônomos
 
@@ -177,4 +177,215 @@ Fontes das linhas nos itens abaixo.
 - Fecha o ciclo até o CI verde: o Auto-fix faz Claude receber "new review comments and CI check failures" do PR e reagir. Exige o app oficial: "Auto-fix requires the Claude GitHub App to be installed on your repository." O merge em si fica com o auto-merge do GitHub (2.1). Um aviso da própria doc: "Claude can reply on your behalf, which can trigger those workflows", o que pesa se algum workflow reagir a comentário de PR.
 - Custo: incluída nos planos "Pro, Max, Ultra, and Team"; "counts toward your plan's usage limits" e "there's no separate charge for the cloud VM".
 
-<!-- seções seguintes em construção -->
+## 4. Segredos e cadeia de suprimentos
+
+Fonte de disponibilidade de todo o bloco, salvo indicação: [GitHub security features](https://docs.github.com/en/code-security/getting-started/github-security-features). Fonte das práticas de Actions: [Secure use reference](https://docs.github.com/en/actions/reference/security/secure-use). Fonte das configurações de Actions do repo: [Managing GitHub Actions settings for a repository](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository).
+
+### 4.1 Secret scanning e push protection
+
+- Gratuitos em repo público: secret scanning e push protection são "Available for public repositories by default". Medido: os dois ligados (0).
+- Há também a proteção na conta de quem empurra: "Push protection for users is on by default".
+- O que fica de fora: padrões customizados e "delegated bypass" fazem parte do GitHub Secret Protection, vendido "For accounts on GitHub Team and GitHub Enterprise Cloud". Conta pessoal não compra (preço em 7).
+- A regra de ruleset que bloqueia merge com segredo detectado segue sem fonte conclusiva para conta pessoal (1.2).
+
+### 4.2 Dependabot
+
+- Gratuito em qualquer plano: alerts, security updates e version updates estão entre os recursos "available for you to use, regardless of the GitHub plan you are on". Medido: alerts e security updates desligados (0).
+- O que cada um faz: alerts, "View alerts about dependencies that are known to contain security vulnerabilities"; security updates, "pull requests generated automatically to update these dependencies"; version updates, "automatically raise pull requests to keep your dependencies up-to-date".
+- Vale para as próprias actions: "Dependabot version updates open pull requests to update actions to the latest version when a new version is released" (Secure use). É o par da fixação por SHA: o SHA congela, o Dependabot propõe o SHA novo.
+- Pacote malicioso: "you can view alerts for malicious dependencies in your repository".
+- O Dependabot pode entrar na bypass list de um ruleset (1.4). Como os PRs dele passam pelo CI e pelo auto-merge sem humano, e com que token e segredos os workflows disparados por ele rodam, não foi conferido: sem fonte primária nesta pesquisa.
+
+### 4.3 Dependency review e code scanning (CodeQL)
+
+- Dependency review, code scanning com CodeQL e Copilot Autofix: os três "Available for public repositories by default"; em repo privado dependem do produto pago GitHub Code Security. Medido: default setup do code scanning não configurado (0).
+- O resultado do code scanning pode virar bloqueio de merge pela regra `code_scanning` do ruleset (1.2).
+- A lista de linguagens cobertas pelo default setup (Python, TypeScript, arquivos de workflow) não foi conferida: sem fonte primária nesta pesquisa.
+
+### 4.4 Actions: fixação por SHA e lista de actions permitidas
+
+- A prática: "Pin references to actions to a commit SHA in your workflow files." O motivo: para forjar um SHA seria preciso "generate a SHA-1 collision for a valid Git object payload", enquanto "a tag can be moved or deleted if a bad actor gains access to the repository storing the action" (Secure use).
+- Dá para exigir, na configuração do repo: a opção "Require actions to be pinned to a full-length commit SHA" faz com que "all actions must be pinned to a full-length commit SHA to be used"; workflows reutilizáveis seguem aceitando tag (Managing Actions settings). Medido: desligada (`sha_pinning_required: false`).
+- Lista de permitidas: "Allow *OWNER*, and select non-*OWNER*, actions and reusable workflows", com as opções "Allow actions created by GitHub", "Allow actions by Marketplace verified creators" e "Allow or block specified actions and reusable workflows"; "Use the `!` prefix to block patterns" (mesma página). Sem restrição de plano na página. Medido: hoje todas são permitidas.
+- A página de segurança cita ainda lockfiles de actions: "This is the strongest protection available, and supersedes SHA pinning for repositories that adopt it" (Secure use). Disponibilidade e formato não foram apurados.
+
+### 4.5 Actions: permissões do `GITHUB_TOKEN`, forks e gatilhos privilegiados
+
+- Padrão mínimo: "It's good security practice to set the default permission for the `GITHUB_TOKEN` to read access only for repository contents" (Secure use). Em repo pessoal novo o padrão já é esse: "`GITHUB_TOKEN` only has read access for the `contents` and `packages` scopes" (Managing Actions settings). Medido: leitura (0). Cada workflow pede o que precisa a mais.
+- "Allow GitHub Actions to create and approve pull requests" controla "whether `GITHUB_TOKEN` can create and approve pull requests"; em repo pessoal, por padrão, "workflows are not allowed to create or approve pull requests" (mesma página). Medido: desligado. Enquanto estiver desligado, um workflow não consegue aprovar PR, o que importa no dia em que aprovação for exigida (6).
+- Workflows vindos de fork: três níveis, "Require approval for first-time contributors who are new to GitHub", "Require approval for first-time contributors" e "Require approval for all external contributors"; o padrão é o do meio (mesma página; medido em 0).
+- O que a aprovação de fork não cobre: workflows com `pull_request_target` "will always run, regardless of approval settings" (mesma página). E eles são privilegiados: "may have repository write access and access to referenced secrets"; por isso "must not explicitly check out untrusted code" (Secure use).
+- Entrada de terceiro em script: valor de contexto (o exemplo da página é `github.event.pull_request.title`) não entra direto em `run:`; a mitigação é "set the value of the expression to an intermediate environment variable" (Secure use).
+- Runner na própria VPS: "self-hosted runners should almost never be used for public repositories", porque quem abre um PR de fork pode executar código nele (Secure use). Pesa aqui porque a VPS do Coolify já existe e seria o lugar óbvio para um runner.
+- Nuvem sem segredo de longa duração: OpenID Connect "will let you stop storing these credentials as long-lived secrets" (Secure use).
+
+### 4.6 Proteger workflows e arquivos de configuração contra edição por agente
+
+O problema, nas palavras da doc da action do Claude: "A pull request can also change what a workflow does and what it is called" ([security.md](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md)). Se o CI é o portão e o PR pode reescrever o CI, o portão é do tamanho da proteção desses arquivos. A regra feita para isso, "Restrict file paths", não existe neste repo, e "Require workflows to pass" é só Enterprise (1.1). O que existe:
+
+| Mecanismo | O que trava | Efeito na autonomia | Fonte |
+| --- | --- | --- | --- |
+| Credencial sem permissão de workflow | Só `.github/workflows/`. O escopo clássico `workflow` "Grants the ability to add and update GitHub Actions workflow files"; sem ele o push desses arquivos é recusado, salvo se "the same file (with both the same path and contents) exists on another branch in the same repository". No token fino e no GitHub App o equivalente é a permissão `workflows`. | Nenhum para código comum; o agente deixa de alterar a esteira, que passa a ser mudada pelo dono. | [Scopes for OAuth apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps); 3.3 |
+| `CODEOWNERS` com "Require review from Code Owners" | Qualquer caminho listado. A doc recomenda: "define a CODEOWNERS file in the `.github` directory of the repository and define the repository owner as the owner", com o exemplo `/.github/ @owner_username` para a pasta inteira; mudanças nesses arquivos "will first require approval from a designated reviewer". | Só os PRs que tocam os caminhos listados esperam o dono; os demais seguem sozinhos. Depende de o PR não ser de autoria do dono (ver 6.2). | [About code owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners); Secure use |
+| Fonte esperada do check ("expected source") | Não trava arquivo: impede que um token com escrita publique um status verde falso com o nome do check. | Nenhum. | 1.2 |
+| Environment com regras de proteção | Não trava arquivo: guarda o segredo. Mesmo com o workflow reescrito, o job só lê o segredo se cumprir as regras do environment (4.7). | Depende da regra escolhida (4.7). | [Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) |
+| Arquivos de instrução do agente em Actions | A action "restores a fixed list of Claude configuration paths from the PR base branch before starting Claude: `.claude/`, `.mcp.json`, `.claude.json`, `.gitmodules`, `.ripgreprc`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, and `.husky/`". Um PR não muda as instruções da execução que o analisa. | Nenhum. Vale só dentro da action; não cobre a sessão local. | security.md |
+
+Como dar à sessão local uma credencial diferente da do dono sem trocar o login dele: o `gh` lê `GH_TOKEN`, "an authentication token that will be used when a command targets either `github.com` or a subdomain of `ghe.com`", que "takes precedence over previously stored credentials" (`gh help environment`, [manual](https://cli.github.com/manual/gh_help_environment)). **Hipótese** a testar: o `git push` da sessão usa o mesmo token quando o `gh` é o credential helper do git.
+
+O que nenhum mecanismo desta lista cobre: arquivos fora de `.github/` que também mudam o que roda (Dockerfile, lockfile de dependências, scripts chamados pelo CI) só ficam protegidos se entrarem no `CODEOWNERS`, e aí cada mudança neles espera o dono.
+
+### 4.7 Onde mora o token do Coolify
+
+Dois fatos vêm da [pesquisa de deploy](https://github.com/ThiagoPanini/lowprofile/blob/research/deploy-coolify/docs/research/deploy-coolify.md) (seções 1.4 e 5.2), e não são reabertos aqui: o Auto deploy do GitHub App do Coolify "reage ao push, não ao resultado do CI"; e um token `write` da API do Coolify dá "acesso root a todo servidor que roda um recurso dentro do seu escopo".
+
+Consequência do primeiro: se o deploy for pelo GitHub App do Coolify, o que protege a produção é o ruleset. Sem a regra de checks obrigatórios (1.2), todo merge vira deploy, com CI vermelho ou sem CI. E quem consegue furar ou apagar o ruleset (1.4) consegue publicar código não verificado.
+
+Consequência do segundo: o lugar do token decide quem alcança a VPS.
+
+| Onde fica | Quem alcança | Fonte |
+| --- | --- | --- |
+| Em lugar nenhum do GitHub (deploy pelo GitHub App do Coolify, disparado por push) | Ninguém pelo GitHub. O repo não guarda credencial do Coolify. | Pesquisa de deploy, 1.4 |
+| Segredo do repo | "Any user with write access to your repository has read access to all secrets configured in your repository". Vale para qualquer credencial de agente com escrita: basta um workflow num branch. Runs de PR de fork não recebem segredos. | Secure use; [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions) |
+| Segredo de environment, restrito a branch | "Secrets stored in an environment are only available to workflow jobs that reference the environment"; com "Selected branches and tags", "Only branches and tags that match your specified name patterns can deploy to the environment". Restrito à `main`, só código já mesclado (logo, já aprovado pelo CI) chega ao token, sem clique humano. | Deployments and environments |
+| Segredo de environment com revisor obrigatório | "a job cannot access environment secrets until one of the required reviewers approves it". Gratuito em repo público. Cada deploy espera o dono. Atenção: "By default, administrators can bypass the protection rules", e isso pode ser desligado. | Deployments and environments |
+| Fora do GitHub, na máquina do dono (API ou MCP do Coolify usados pela sessão local) | Toda sessão de agente na máquina. | Pesquisa de deploy, 5.2 |
+
+Environments, com segredos, revisores e restrição de branch, estão disponíveis em repo público no plano Free: "required reviewers are only available for public repositories", "environment secrets are only available in public repositories" e "Deployment branches and tags are available for all public repositories" (Deployments and environments).
+
+## 5. Riscos próprios de agente
+
+### 5.1 O risco neste repo
+
+- Definição: "Prompt injection is a technique where an attacker attempts to override or manipulate an AI assistant's instructions by inserting malicious text" ([Claude Code, Security](https://code.claude.com/docs/en/security)).
+- A porta de entrada: o repo é público e sem limite de interação (medido em 0), então qualquer conta do GitHub abre issue, comenta e abre PR. E os tickets que os agentes leem como instrução de trabalho são issues deste mesmo repo (`CLAUDE.md` do projeto).
+- Como o texto chega escondido: "External contributors may include hidden instructions through HTML comments, invisible characters, hidden attributes, or other techniques" ([claude-code-action, security.md](https://github.com/anthropics/claude-code-action/blob/main/docs/security.md)).
+- O que o agente tem na mão se for desviado: hoje, o token do dono, com alcance a todos os repos dele e poder de administrar este (3.2); amanhã, talvez um token do Coolify que equivale a root na VPS (4.7).
+- Não há defesa completa: "no system is completely immune to all attacks" (Claude Code, Security). O modo automático de permissões, em que "A separate classifier model reviews actions instead of you and blocks the ones it judges unsafe" (mesma página), é descrito pela doc da action como "a review, not a boundary" (security.md).
+- A referência de segurança do GitHub Actions não trata de agentes de IA nem de injeção de prompt (conferido na [Secure use reference](https://docs.github.com/en/actions/reference/security/secure-use)). As defesas abaixo vêm da doc da Anthropic e de mecanismos gerais do GitHub.
+
+### 5.2 Defesas conhecidas
+
+| Camada | Defesa | Fonte |
+| --- | --- | --- |
+| Quem dispara o agente em Actions | Por padrão, só quem tem escrita: "The action can only be triggered by users with write access to the repository"; bots ficam de fora. Abrir exceção com `allowed_non_write_users` "is a significant security risk", e `allowed_bots: '*'` num repo público deixa "GitHub Apps created by anyone" invocarem a action "with a prompt it controls". | security.md |
+| O que o agente lê | A action remove comentários HTML, caracteres invisíveis, alt text de imagem, atributos ocultos e entidades HTML, "but new bypass techniques may emerge". Em repo público, `include_comments_by_actor` limita "which users' comments are passed to Claude". Recomendação: "reviewing the raw content of all input coming from external contributors before allowing Claude to process it". | security.md |
+| PR de fork | "By default, the action skips pull requests from forks"; ela também "denies commands that commonly run repository code (package managers, test runners, interpreters and shells)". Do lado do GitHub: aprovação para rodar workflows de fork e segredos fora dos runs de fork (4.5, 4.7). | security.md |
+| Quem pode escrever no repo | Limite de interação: "restricts certain users from commenting, opening issues, creating pull requests". Três níveis: contas com menos de 24 horas, quem nunca contribuiu na branch padrão, e quem não tem escrita ("Limit to repository collaborators"). É temporário: "24 hours, 3 days, 1 week, 1 month, or 6 months", e depois "users can resume normal activity". A página cita ainda um teto de PRs abertos ao mesmo tempo por quem não tem escrita. | [Limiting interactions in your repository](https://docs.github.com/en/communities/moderating-comments-and-conversations/limiting-interactions-in-your-repository) |
+| Rótulo como filtro de ticket | Gerir rótulos é ação de colaborador ("Manage labels for issues and pull requests in the repository"). Um rótulo como o `ready-for-agent`, que o projeto já usa, marca o que o dono liberou. Não cobre comentários de terceiros dentro de um ticket liberado. | [Permission levels for a personal account repository](https://docs.github.com/en/account-and-profile/reference/permission-levels-for-a-personal-account-repository) |
+| O que um agente desviado consegue fazer | Credencial sem "Administration" e sem `workflows` (3.3, 3.4), ruleset com bypass list vazia (1.4) e segredo de deploy fora do alcance de branches (4.7). É a camada que continua valendo quando as outras falham. | 1, 3, 4 |
+| Token | "Do not use a personal access token — a static token does not rotate between runs and could be partially or fully recovered over time via prompt injection" (dito para workflows que aceitam usuários sem escrita). | security.md |
+| Sessão local | "Sandbox Bash commands with filesystem and network isolation"; regras `permissions.deny`; e as práticas "Avoid piping untrusted content directly to Claude", "Verify proposed changes to critical files" e "Use virtual machines (VMs) to run scripts and make tool calls". Atenção: uma sessão `-p` não mostra o diálogo de confiança da pasta. | Claude Code, Security |
+| Sessão em nuvem | Credencial fora da máquina e rede limitada por padrão (3.5). O proxy "rejects branch deletions and pushes of anything other than a branch", e o resto fica com o ruleset: "GitHub decides which branches a session can update by applying your repository's branch protection rules and rulesets to the GitHub access you connected. A rule that access can bypass doesn't block a session's push". | Claude Code, Security |
+| Automação disparada por comentário | Com Auto-fix, "Claude can reply on your behalf, which can trigger those workflows"; a doc sugere desligar o Auto-fix onde "a PR comment can deploy infrastructure". | [Claude Code in the cloud](https://code.claude.com/docs/en/claude-code-on-the-web) |
+
+## 6. Saída: o que muda quando o projeto ganhar público
+
+Fonte das regras de revisão: [Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets). Fonte dos papéis em repo pessoal: [Permission levels for a personal account repository](https://docs.github.com/en/account-and-profile/reference/permission-levels-for-a-personal-account-repository).
+
+### 6.1 A mudança em si
+
+É um número na regra de PR que já existiria: `required_approving_review_count` passa de 0 para 1 ou mais (1.2). Quem pode aprovar: "people with write permissions in the repository or from a designated code owner". Ajustes que acompanham:
+
+- "Dismiss stale pull request approvals when new commits are pushed": commit novo derruba a aprovação antiga.
+- "Require approval of the most recent reviewable push": exige "an approval from someone other than the last person to push to a branch".
+- "Require review from Code Owners": "any pull request that modifies content with a code owner must be approved by that code owner".
+- "Require conversation resolution before merging": todo comentário resolvido antes do merge.
+
+### 6.2 O que trava num repo de uma pessoa só
+
+- Repo pessoal tem dois níveis, "the repository owner and collaborators", e "a single owner who has full control". Um colaborador pode "Create, merge, and close pull requests", "Submit a review on a pull request that affects the mergeability of the pull request" e "Act as a code owner"; não existe colaborador só de leitura ("Collaborators can't have read-only access").
+- Se o agente continuar abrindo PR com a identidade do dono, o dono é o autor de tudo, e quem aprova precisa ser outra pessoa com escrita. Que o autor não aprova o próprio PR é comportamento conhecido do GitHub, mas não está nas duas páginas consultadas: sem fonte primária nesta pesquisa.
+- Por isso a identidade separada (3.4) é o que prepara a saída: com o agente como GitHub App, o autor do PR é o app e o dono fica livre para aprovar. A doc tem um precedente: "Copilot opens a pull request under its own app identity instead of on behalf of a person", e para esses PRs "the ruleset requires one more approval than the number you configured" (public preview). Para outros apps a página não diz nada.
+- Para que um workflow não aprove no lugar de gente, "Allow GitHub Actions to create and approve pull requests" precisa continuar desligado (4.5).
+
+### 6.3 Caminho intermediário
+
+Exigir o dono só nos caminhos sensíveis, por `CODEOWNERS` (4.6), e deixar o resto sem aprovação. Dá para ligar antes de o projeto ter público e alargar a lista de caminhos depois.
+
+### 6.4 O que só uma organização dá
+
+- A própria doc aponta o caminho: "If you require more granular access to a repository owned by your personal account, consider transferring the repository to an organization."
+- Com a transferência vêm merge queue em repo público (2.2), times ("Team access controls for managing groups", [GitHub's plans](https://docs.github.com/en/get-started/learning-about-github/githubs-plans)) e a regra "Required reviewers", que exige "review or approval from specific teams when a pull request changes certain files or directories" e "is not available on user-owned repositories as they do not contain teams".
+- Não vem: push ruleset (travar caminho de arquivo), que continua restrito a repo privado ou interno no plano Team (1.1).
+
+### 6.5 O que muda fora da regra de PR
+
+- Workflows de fork: subir de "first-time contributors" para "Require approval for all external contributors" (4.5).
+- Segredo de deploy: revisor obrigatório no environment de produção, com "Prevent self-reviews" ("users who initiate a deployment cannot approve the deployment job") ([Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
+- Entrada de terceiros lida por agente: as defesas de 5.2 deixam de ser precaução e passam a ser o caso comum.
+
+## 7. Custos
+
+| Item | Preço | O que acrescenta aqui | Fonte |
+| --- | --- | --- | --- |
+| GitHub Free, conta pessoal, repo público | US$ 0 | Rulesets de branch, auto-merge, environments com revisor e segredo, secret scanning, push protection, Dependabot, code scanning. Actions: "free for standard GitHub-hosted runners in public repositories". | 1 a 4; [GitHub's plans](https://docs.github.com/en/get-started/learning-about-github/githubs-plans) |
+| GitHub Free para organização | US$ 0 | Merge queue em repo público, times, "Required reviewers". | [Pricing](https://github.com/pricing); 2.2; 6.4 |
+| GitHub Pro | não consta nas páginas consultadas | Nada para repo público: o que ele acrescenta é "in private repositories". | GitHub's plans |
+| GitHub Team | US$ 4 por usuário por mês | Push rulesets, mas só em repo privado ou interno (1.1); direito de comprar Secret Protection e Code Security. | Pricing |
+| GitHub Enterprise | US$ 21 por usuário por mês | As três regras que só existem na doc do Enterprise Cloud, entre elas "Require workflows to pass", e o modo "Evaluate" (1.1). | Pricing; 1.1 |
+| GitHub Secret Protection e Code Security | a página mostra "See pricing", sem valor | Padrões customizados e delegated bypass; só para contas Team ou Enterprise. Em repo público o essencial já é gratuito (4.1, 4.3). | Pricing; 4.1 |
+| GitHub App próprio | sem preço nas páginas consultadas | Identidade separada (3.4). | Sem fonte |
+| Claude Code GitHub Actions | minutos de Actions (US$ 0 em repo público) mais tokens da API, ou a assinatura do Claude no lugar da API | Agente dentro do Actions (3.5). | [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions) |
+| Claude Code em nuvem | incluído nos planos Pro, Max, Ultra e Team, sem cobrança separada pela VM; consome o limite do plano. Preço dos planos não conferido. | Sessão que segue sem a máquina do dono, e Auto-fix (3.5). | [Claude Code in the cloud](https://code.claude.com/docs/en/claude-code-on-the-web) |
+| Copilot (Agent Merge) | preço não consta na página consultada | Conserta bloqueios do PR (2.4). | Pricing |
+
+## 8. Resposta, item por item
+
+- **Rulesets.** Tudo o que o ticket lista vale num repo público de conta pessoal, sem custo: PR obrigatório com zero aprovações, checks obrigatórios com fonte esperada, histórico linear, só squash, commits assinados, bloqueio de force push e de exclusão (1.2). Não valem: travar caminhos de arquivo, merge queue, "Require workflows to pass" e o modo "Evaluate" (1.1). Commits assinados exigem assinatura também no branch de origem (1.3). A bypass list começa vazia, mas quem é admin apaga a regra, e o token de hoje é de admin (1.4).
+- **Merge sem humano.** Auto-merge é gratuito, está desligado e só passa a existir quando houver check obrigatório; o fluxo vira `gh pr merge --auto --squash` (2.1, 2.3). Merge queue exige organização (2.2). Agente dentro do Actions precisa de token de app ou PAT, porque PR aberto com `GITHUB_TOKEN` deixa o CI esperando aprovação (2.4). Em nuvem, o Auto-fix leva o PR até o verde e o auto-merge fecha (3.5).
+- **Identidade.** Conta do dono: autonomia total e alcance total, inclusive para desfazer as regras (3.2). Token de escopo fino: mesma autoria, alcance reduzido a este repo e sem administração (3.3). GitHub App: identidade própria, token de 1 hora, e é o que permite ao dono aprovar PR de agente no futuro (3.4, 6.2). O Claude GitHub App oficial vem com escrita em workflows e leitura em administração (3.5).
+- **Segredos e cadeia de suprimentos.** Secret scanning e push protection já estão ligados; Dependabot e CodeQL são gratuitos e estão desligados (4.1 a 4.3). Fixação por SHA pode ser exigida por configuração do repo, e está desligada (4.4). O `GITHUB_TOKEN` já nasce em leitura (4.5). Não há regra que trave arquivos de workflow neste repo; o que existe é credencial sem permissão de workflow, `CODEOWNERS` e environment (4.6). Segredo de repo é legível por qualquer credencial com escrita; segredo de environment restrito à `main` não é (4.7).
+- **Riscos de agente.** Issue, comentário e PR de qualquer conta chegam ao agente, e os tickets do projeto são issues do próprio repo (5.1). As defesas reduzem, não eliminam; a que continua de pé quando as outras falham é limitar o que a credencial do agente alcança (5.2).
+- **Saída.** Subir as aprovações de 0 para 1 na mesma regra, com os ajustes de 6.1. Num repo de uma pessoa só isso depende de o agente ter identidade separada (6.2). `CODEOWNERS` dá um meio-termo (6.3); organização dá merge queue e revisão por time (6.4).
+
+## 9. Sugestão
+
+Uma só, para o ticket de decisão: tratar a credencial do agente como a fronteira, e o ruleset como o que essa fronteira protege.
+
+1. Um ruleset ativo na `main`, com bypass list vazia: PR obrigatório com zero aprovações, só squash, histórico linear, commits assinados, bloqueio de force push e de exclusão; e, quando a esteira existir, checks obrigatórios com o GitHub Actions como fonte esperada. Auto-merge ligado.
+2. Agentes deixam de usar o token do dono e passam a usar uma credencial restrita a este repo, sem "Administration" e sem `workflows`. O token de escopo fino resolve já; o GitHub App é o passo que prepara a saída.
+3. Deploy pelo GitHub App do Coolify, sem token do Coolify no GitHub. Se um token for preciso, em environment restrito à `main`.
+4. Ligar Dependabot e CodeQL, e exigir actions fixadas por SHA.
+
+Impacto: os agentes seguem abrindo PR e mesclando sozinhos. O que deixa de ser autônomo é mudar a esteira e as regras, que voltam para o dono. É a única perda, e é ela que faz o CI valer como portão.
+
+## 10. Requisito confirmado, hipótese e decisão pendente
+
+**Requisito confirmado**
+
+- Agentes entregam sem revisão humana de PR; a esteira de CI é o portão (mapa #2).
+- Repo público, de conta pessoal; hospedagem no Coolify (mapa #2; medido em 0).
+
+**Hipótese (testar antes de depender)**
+
+- Merge efetuado sob `GITHUB_TOKEN` não dispara workflow de `push` na `main` (2.4). O webhook do GitHub App do Coolify não é workflow, e a regra da doc fala de workflow runs; não há frase sobre webhooks de apps.
+- O `git push` da sessão local usa o `GH_TOKEN` quando o `gh` é o credential helper (4.6).
+- Commit assinado localmente pela chave SSH do dono continua verificado quando o push é feito com outra credencial (1.3, 3.4).
+- Uma sessão local consegue operar com token de instalação de um GitHub App emitido na máquina (3.4). É composição de fatos, não um fluxo documentado pelo Claude Code.
+- O autor não aprova o próprio PR (6.2).
+
+**Decisão pendente (ticket #25)**
+
+- Identidade do agente: token do dono, token de escopo fino ou GitHub App.
+- Se agente pode alterar workflows e, se não, por qual mecanismo de 4.6.
+- Modo estrito dos checks (2.2), com o custo de CI que ele traz.
+- Gatilho do deploy e lugar do token do Coolify (4.7), em conjunto com a decisão de deploy.
+- Defesa para tickets e comentários de terceiros (5.2).
+- Transferir ou não o repo para uma organização (6.4), e quando ligar aprovação humana (6.1).
+
+## 11. Sem fonte
+
+Itens sem fonte primária nesta pesquisa:
+
+- Regra "Require secret scanning alerts are resolved" em conta pessoal: a página restringe a Team e Enterprise, sem frase conclusiva (1.2).
+- Efeito de um merge sob `GITHUB_TOKEN` sobre workflows de `push` e sobre o webhook do Coolify (2.4).
+- Se o autor pode aprovar o próprio PR: não consta nas páginas de rulesets nem de code owners (6.2).
+- Registro de GitHub App em conta pessoal e custo de um app próprio: a página consultada fala de instalação, não de registro nem de preço (3.4).
+- Workflows disparados pelo Dependabot (token, segredos) e auto-merge dos PRs dele (4.2).
+- Linguagens do default setup do CodeQL (4.3).
+- Disponibilidade e formato dos lockfiles de actions (4.4).
+- Preços de GitHub Pro, Secret Protection, Code Security, Copilot e dos planos do Claude (7).
+- Orientação do GitHub sobre injeção de prompt em agentes: a referência de segurança do Actions não trata do tema (5.1).
+- Private vulnerability reporting: medido como desligado; disponibilidade não conferida.
+- Níveis de rede das sessões em nuvem: só o padrão ("Limited") foi lido; o detalhe da página de ambientes não foi conferido (3.5).
