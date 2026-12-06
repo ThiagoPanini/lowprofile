@@ -1,4 +1,4 @@
-Estado: em andamento
+Estado: concluída
 
 # Spotify para o Pilar Música
 
@@ -6,13 +6,22 @@ Pesquisa do ticket [#4](https://github.com/ThiagoPanini/lowprofile/issues/4). Da
 
 Pergunta: o que a Web API do Spotify entrega hoje, em Development Mode, para o Pilar Música, e o que existe além dela?
 
-Este arquivo é gravado em blocos, à medida que as fontes são lidas. Seções ainda vazias estão marcadas como "a apurar".
-
 ## Como ler
 
 - Cada afirmação traz o link da fonte primária ao lado.
-- "Sem fonte" marca o que não foi achado em fonte primária; "Ambíguo" marca o que a fonte diz de modo que admite mais de uma leitura.
+- "Sem fonte" marca o que não foi achado em fonte primária; "Ambíguo" marca o que a fonte diz de modo que admite mais de uma leitura; "Observado" marca resposta medida numa chamada real, sem promessa da documentação.
 - Fatos e comparação vêm primeiro. Há no máximo uma sugestão, no fim, marcada como "Sugestão". A decisão é do dono e acontece em outro ticket.
+
+## Resposta em resumo
+
+As fontes de cada linha estão na seção indicada.
+
+- **Dados por pessoa (seção 1):** tocando agora, tocadas recentes, mais ouvidos e playlists seguem disponíveis para app novo em Development Mode, sempre com o token da própria pessoa. Saíram o perfil e as playlists de terceiros, as faixas de playlists que a pessoa só segue, a busca em lote e campos como `popularity`. Cada chamada devolve até 50 itens; a busca, até 10. O rate limit e a cota não têm número público, e o refresh token vence em 6 meses.
+- **Guardar (seção 2.1):** só cache temporário, sem prazo em números. Desconectar a conta apaga os dados da pessoa. Métrica derivada do histórico é proibida.
+- **Exibir (seções 2.2 e 2.3):** logo e link do Spotify, capa intacta, no máximo 20 itens por conjunto, nada de conteúdo de serviço similar ao lado. Mostrar o que alguém ouve a terceiros pede consentimento explícito, e os termos exigem política de privacidade e acordo de usuário desde a primeira pessoa conectada.
+- **Música num Momento (seção 3):** o Embed e o oEmbed funcionam sem login de quem visita, sem token e fora do teto de 5. O visitante anônimo recebeu a prévia num teste; não há contrato sobre isso. A prévia pela Web API acabou para apps novos. Sincronizar a faixa com foto ou vídeo e misturar áudio são proibidos.
+- **Teto (seção 4):** 5 pessoas por app. A sexta consegue logar e recebe 403 em toda chamada. O limite de Client IDs subiu para 25 por conta em julho de 2026, mas os termos exigem um só por produto. O Extended quota mode só aceita empresa com 250 mil usuários ativos por mês, e não existe opção paga.
+- **Outras fontes (seção 5):** Last.fm e ListenBrainz entregam tocando agora, recentes e mais ouvidos sem teto de pessoas declarado; os dois têm ligação própria com o Spotify, e a do ListenBrainz ficou sem confirmação para 2026. O Last.fm exige conta Pro do desenvolvedor (US$ 4,99 por mês) e limita a 50 mil requisições por mês; o ListenBrainz custa US$ 0 no uso pessoal. Apple Music (US$ 99 por ano), Deezer (acesso por candidatura) e Tidal são fontes paralelas, não substitutas.
 
 ## 1. Dados por pessoa conectada
 
@@ -22,7 +31,7 @@ Linha do tempo, toda de fonte primária:
 
 | Data | O que mudou | Fonte |
 | --- | --- | --- |
-| 27/11/2024 | Apps novos perdem Related Artists, Recommendations, Audio Features, Audio Analysis, Featured Playlists, Category's Playlists, as prévias de 30 segundos (`preview_url`) e as playlists algorítmicas e editoriais do Spotify. | [blog 27/11/2024](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api) (a conferir na seção 3) |
+| 27/11/2024 | Apps novos, e apps existentes em Development Mode sem pedido de extensão pendente, perdem Related Artists, Recommendations, Audio Features, Audio Analysis, Featured Playlists, Category's Playlists, as prévias de 30 segundos ("30-second preview URLs, in multi-get responses (SimpleTrack object)") e as playlists algorítmicas e editoriais do Spotify. | [blog 27/11/2024](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api) |
 | 15/05/2025 | Extended quota mode passa a aceitar só organizações, com 250 mil usuários ativos por mês. | [Quota modes](https://developer.spotify.com/documentation/web-api/concepts/quota-modes) |
 | 11/02/2026 | Client IDs novos em Development Mode: Premium do dono, 1 Client ID por desenvolvedor, 5 usuários autorizados, conjunto reduzido de endpoints. | [anúncio 06/02/2026](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security) |
 | 09/03/2026 | Premium, teto de 5 e limite de Client ID passam a valer para apps existentes. O corte de endpoints para apps **existentes** foi adiado, sem nova data. | [anúncio, seção "Update"](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security) |
@@ -136,7 +145,7 @@ Peso para a direção visual do lowprofile: a capa não aceita blur, recorte nem
 | **Embed** (`<iframe src="https://open.spotify.com/embed/track/{id}">`) | Não para aparecer; ver 3.2 para o áudio | Não | O player do Spotify, com capa, título, artista, botão de tocar e link para o Spotify. Faixa com clipe elegível mostra o vídeo. | [Embeds](https://developer.spotify.com/documentation/embeds), [Creating an Embed](https://developer.spotify.com/documentation/embeds/tutorials/creating-an-embed) |
 | **oEmbed** (`GET https://open.spotify.com/oembed?url=...`) | Não | Não | Não toca: devolve `title`, `thumbnail_url` e o `html` do iframe. Serve para transformar um link colado em cartão. | [oEmbed API](https://developer.spotify.com/documentation/embeds/reference/oembed) |
 | **iFrame API** (script `https://open.spotify.com/embed/iframe-api/v1`) | Igual ao Embed | Não | O mesmo Embed, com controle por código: `play`, `pause`, `togglePlay`, `seek`, `loadEntity`, e eventos `ready`, `playback_started`, `playback_update`. | [iFrame API](https://developer.spotify.com/documentation/embeds/references/iframe-api) |
-| **Prévia de 30 s pela Web API** (`preview_url`) | Não | Sim | Não está mais disponível para apps novos desde 27/11/2024; o campo consta como "Deprecated". | [blog 27/11/2024](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api), [Get Track](https://developer.spotify.com/documentation/web-api/reference/get-track) |
+| **Prévia de 30 s pela Web API** (`preview_url`) | Não | Sim | O blog de 27/11/2024 tira de apps novos as "30-second preview URLs, in multi-get responses (SimpleTrack object)"; na referência de faixa, `preview_url` consta como "Deprecated". | [blog 27/11/2024](https://developer.spotify.com/blog/2024-11-27-changes-to-the-web-api), [Get Track](https://developer.spotify.com/documentation/web-api/reference/get-track) |
 | **Web Playback SDK** | Sim, e com Premium | Sim, escopo `streaming` | Faixa inteira no navegador de quem ouve. Exige Premium de quem ouve e "must not be used in commercial projects without Spotify's prior written approval". Cada ouvinte contaria no teto de 5. | [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk) |
 
 Tamanhos do Embed: largura mínima de 280 px; alturas de 152 px (compacto) e 352 px (completo); 80 e 232 px são leiautes legados. Para mostrar vídeo, pelo menos 250 x 150 px ([Creating an Embed](https://developer.spotify.com/documentation/embeds/tutorials/creating-an-embed#choosing-an-embed-size)).
@@ -149,7 +158,7 @@ O oEmbed foi chamado sem credencial em 06/12/2026, para uma faixa e para uma pla
 - **Tocar:** a documentação admite que "in some situations the Embed will only stream a preview clip of less than 30 seconds", e que fora dos navegadores suportados pode não dar para ouvir faixas inteiras ([Troubleshooting](https://developer.spotify.com/documentation/embeds/tutorials/troubleshooting)). A política diz que Widgets e prévias podem ser oferecidos a quem não é Premium ([Developer Policy, seção IV](https://developer.spotify.com/policy#iv-streaming-and-commercial-use)).
 - **Sem fonte primária:** nenhuma página oficial diz qual é a regra exata (visitante sem login ouve prévia; logado ouve a faixa inteira). É o que relatam usuários no fórum da comunidade, sem resposta da equipe do Spotify ([tópico](https://community.spotify.com/t5/Spotify-for-Developers/Clarification-on-Spotify-playback-what-s-allowed-for-my-app-or/td-p/7550652)).
 - **Observado em 06/12/2026:** a página do Embed de uma faixa, pedida sem sessão, veio com `session.isAnonymous: true`, um `audioPreview` em MP3 e um `videoPreview` de 29,5 segundos. Bate com o relato: visitante anônimo recebe a prévia. É comportamento medido num único teste, não contrato.
-- **Sem iframe o atributo importa:** remover `allow="encrypted-media"` do iframe faz o Embed tocar só prévias ([Troubleshooting](https://developer.spotify.com/documentation/embeds/tutorials/troubleshooting)).
+- **No iframe, o atributo `allow` importa:** remover `allow="encrypted-media"` do iframe faz o Embed tocar só prévias ([Troubleshooting](https://developer.spotify.com/documentation/embeds/tutorials/troubleshooting)).
 
 ### 3.3 Regras que pegam o Momento de frente
 
@@ -189,15 +198,151 @@ O oEmbed foi chamado sem credencial em 06/12/2026, para uma faixa e para uma pla
 | **Cada pessoa cria o próprio app e entrega as credenciais** | "You may not sell, transfer, sublicense or otherwise disclose your account or Security Codes to any other party" ([Developer Terms, seção VI.1](https://developer.spotify.com/terms#section-vi-access-usage-and-quotas)). Cada pessoa também precisaria de Premium, por ser dona de um app ([guia de migração](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide)). | Vai contra a letra dos termos. Nenhuma página oficial trata desse arranjo pelo nome. |
 | **Rodízio na allowlist** | Nada na documentação. | Sem fonte. Não escala: cada troca é manual no painel. |
 | **Embed e oEmbed, sem Web API** | Sem login, sem token, sem teto (seção 3). | Disponível para qualquer número de pessoas. Entrega só o que a pessoa escolher mostrar (faixa, álbum, playlist, artista); não entrega "tocando agora", tocadas recentes nem mais ouvidos. |
-| **Uma fonte intermediária que já recebe as tocadas do Spotify** | Last.fm e ListenBrainz recebem as tocadas da conta do Spotify da pessoa e expõem API própria (seção 5). | Disponível para qualquer número de pessoas, sob as regras da outra fonte. A pessoa precisa ter ou criar conta lá. |
+| **Uma fonte intermediária que já recebe as tocadas do Spotify** | Last.fm e ListenBrainz recebem as tocadas da conta do Spotify da pessoa e expõem API própria (seção 5). | Disponível sem o teto de 5, sob as regras da outra fonte: no Last.fm, conta Pro do desenvolvedor (US$ 4,99 por mês) e 50 mil requisições por mês; no ListenBrainz, sem confirmação de que a ligação com o Spotify funciona em 2026 (seção 5). A pessoa precisa ter ou criar conta lá. |
 | **Arquivo de dados que a própria pessoa baixa do Spotify** | O pacote padrão traz o histórico do último ano; o "extended streaming history" traz o da vida inteira da conta, com URI da faixa e milissegundos tocados ([Understanding your data](https://support.spotify.com/us/article/understanding-your-data/)). | Disponível para qualquer pessoa, fora da Web API. É uma foto estática, pedida à mão; o prazo de entrega não consta na página lida. |
 
 **Leitura do conjunto:** para a Web API, o teto de 5 por app é firme e não há saída para pessoa física, paga ou gratuita. O que existe além do teto vem de fora da Web API: o Embed, uma fonte intermediária, ou o arquivo exportado.
 
 ## 5. Outras fontes
 
-A apurar.
+Cada fonte foi lida na própria documentação e nos próprios termos em 06/12/2026. Onde a página oficial exige login ou não diz, a linha traz "sem fonte primária". "Observado" marca resposta medida numa chamada real, sem credencial, e não promessa de documentação.
+
+### 5.1 Last.fm
+
+**Como as tocadas do Spotify chegam lá.** A pessoa liga o Spotify ao Last.fm na página de aplicativos da própria conta do Last.fm ("Spotify Scrobbling"); a partir daí o Last.fm registra o que ela ouve em qualquer cliente do Spotify, inclusive web player e aparelhos Spotify Connect. O recurso "uses the Spotify api" ([LAST.HQ, "Spotify Scrobbling"](https://support.last.fm/t/spotify-scrobbling/189), publicação da equipe do Last.fm, editada em 21/08/2025). A autorização é dada ao app do Last.fm, e não ao do lowprofile; como o teto de 5 é por app ([Quota modes](https://developer.spotify.com/documentation/web-api/concepts/quota-modes)), essas pessoas não ocupam vaga na allowlist do lowprofile.
+
+| Dado | Método | Detalhe | Fonte |
+| --- | --- | --- | --- |
+| O que está tocando | `user.getRecentTracks` | A primeira faixa vem com `nowplaying="true"` "if the user is currently listening". | [user.getRecentTracks](https://www.last.fm/api/show/user.getRecentTracks) |
+| Tocadas recentes | `user.getRecentTracks` | `limit` padrão 50, máximo 200; `page`; `from` e `to` em timestamp UNIX. Pagina o histórico inteiro, e não só o trecho recente. | [user.getRecentTracks](https://www.last.fm/api/show/user.getRecentTracks) |
+| Mais ouvidos | `user.getTopTracks`, `user.getTopArtists`, `user.getTopAlbums` | `period`: `overall`, `7day`, `1month`, `3month`, `6month`, `12month`; `limit` padrão 50 (períodos conferidos na página de `user.getTopTracks`). Há também as paradas semanais (`user.getWeeklyTrackChart` e irmãs). | [user.getTopTracks](https://www.last.fm/api/show/user.getTopTracks), [lista de métodos](https://www.last.fm/api) |
+| Playlists | não há | A lista de métodos não tem nenhum método de playlist. | [lista de métodos](https://www.last.fm/api) |
+| Faixas curtidas | `user.getLovedTracks` | Consta na lista. | [lista de métodos](https://www.last.fm/api) |
+
+**Modelo de acesso.** Chave de API do desenvolvedor. Os métodos de leitura acima trazem "This service does not require authentication": basta o nome de usuário do Last.fm da pessoa, sem login dela e sem token por pessoa ([user.getRecentTracks](https://www.last.fm/api/show/user.getRecentTracks)).
+
+**Termos, limites e custo** ([API Terms of Service](https://www.last.fm/api/tos); a página não mostra data nem versão, só o rodapé "© 2026"):
+
+- **Conta Pro obrigatória para ler dados.** "If you wish to access and use the API and Last.fm Data, other than for scrobbling, then you are required to have an active Pro account. [...] Use of the API under these terms is specific to small, non-commercial, personal projects only." O Pro custa **US$ 4,99 por mês ou US$ 49,99 por ano**, e a página do plano lista "Developer API" entre os itens ([Last.fm Pro](https://www.last.fm/pro)). A exigência recai sobre quem usa a API; o texto não pede Pro das pessoas cujo perfil é lido.
+- **Uso comercial ou acadêmico:** só com consentimento prévio do Last.fm, pedido a `partners@last.fm`. **Sem fonte** para o preço: a página não publica.
+- **Limite de requisições:** "must not exceed an average of two requests per second over any rolling five-minute period and no more than 50,000 requests per calendar month, each aggregated across all API keys, accounts and applications owned or controlled by you". Conta de padaria: um mês de 30 dias tem 43.200 minutos, então uma consulta por minuto para uma única pessoa consome 43.200 das 50.000 do mês.
+- **Armazenamento:** só cache temporário, com teto de 50 MB no total ("Reasonable Usage Cap"); "You must not keep or maintain a permanent or static copy as a substitute for continued API access"; coleta sistemática é proibida mesmo dentro do teto.
+- **Capas e áudio ficam de fora:** a licença "excludes all images, artwork, audio recordings and audiovisual content, even where such materials, or links to them, are returned by or otherwise accessible through the API". Capa de álbum não pode vir do Last.fm.
+- **Atribuição:** logo "powered by AudioScrobbler and Last.fm" com link de volta; página com dados de uma pessoa leva link para `https://www.last.fm/user/<username>`; artista, álbum e faixa levam link para a página do catálogo.
+
+### 5.2 ListenBrainz
+
+**Como as tocadas do Spotify chegam lá.** O ListenBrainz tem um leitor próprio, o "Spotify Reader", que guarda o token do Spotify da pessoa e consulta a "recent listens API" e o "currently playing endpoint" do Spotify. A documentação de manutenção registra que "Sometimes spotify's recent listens API does not show updated listens for hours while the currently playing endpoint does" ([Debugging Spotify Reader](https://listenbrainz.readthedocs.io/en/latest/maintainers/spotify-reader.html)). **Sem fonte primária** para duas coisas: o passo a passo de conexão do lado da pessoa (a página `listenbrainz.org/add-data` é montada por JavaScript e não pôde ser lida) e se o leitor segue funcionando, e para quantas pessoas, sob as regras do Spotify de 2026. Fora do Spotify, qualquer cliente pode enviar tocadas por `POST /1/submit-listens`, com token ([Core API](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html)).
+
+| Dado | Endpoint | Detalhe | Fonte |
+| --- | --- | --- | --- |
+| O que está tocando | `GET /1/user/{user}/playing-now` | No máximo uma tocada, sem `listened_at`. | [Core API](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html) |
+| Tocadas recentes | `GET /1/user/{user}/listens` | `count` padrão 25, máximo 1.000; `min_ts` ou `max_ts`, nunca os dois. A página avisa: "Do not scrape or paginate through the user's entire history using the listens endpoint." | [Core API](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html) |
+| Mais ouvidos | `GET /1/stats/user/{user}/artists`, `/releases`, `/release-groups`, `/recordings` | `range`: `this_week`, `this_month`, `this_year`, `week`, `month`, `quarter`, `year`, `half_yearly`, `all_time` (padrão). Devolve 204 quando a estatística ainda não foi calculada. | [Statistics API](https://listenbrainz.readthedocs.io/en/latest/users/api/statistics.html) |
+| Playlists | `GET /1/user/{user}/playlists` | Metadados em JSPF; as privadas só com o token da pessoa. | [Core API](https://listenbrainz.readthedocs.io/en/latest/users/api/core.html) |
+
+**Modelo de acesso.** Raiz `https://api.listenbrainz.org`. O token de usuário (`Authorization: Token ...`) serve para enviar tocadas e para operações da própria conta; todo cliente precisa mandar um `User-Agent` com contato, sob pena de bloqueio ([API](https://listenbrainz.readthedocs.io/en/latest/users/api/index.html)). As leituras de dados públicos não pediram token: **observado em 06/12/2026**, `listens`, `playing-now` e `stats/user/{user}/artists?range=all_time` responderam 200 sem credencial. Na mesma hora, `range=month` respondeu 204 para o mesmo usuário: a estatística de um intervalo pode simplesmente não existir. A frequência de cálculo não consta na página.
+
+**Limites.** "All users of the API must ensure that each of their client applications never make more than ONE call per second." Acima do limite, 429. Os cabeçalhos `X-RateLimit-Limit`, `X-RateLimit-Remaining` e `X-RateLimit-Reset-In` informam a janela; requisição com token válido "may receive higher rate limits" ([API, "Rate limiting"](https://listenbrainz.readthedocs.io/en/latest/users/api/index.html)). **Observado:** sem token, `X-RateLimit-Limit: 30` por janela.
+
+**Custo.** A MetaBrainz, fundação que mantém o serviço, lista as faixas de apoio: uso não comercial (pessoal) a "US$ 0,00/month and up"; no comercial, "Non-profit" e "Stealth Start-Up" a US$ 0, **Bronze a US$ 100 por mês**, Silver a US$ 600, Gold a US$ 1.250 e Unicorn a US$ 2.000, sempre "and up" ([Account type](https://metabrainz.org/supporters/account-type)). **Ambíguo:** a página fala em "our datasets or the MusicBrainz Live Data Feed" e não cita a API do ListenBrainz pelo nome. **Sem fonte primária lida** para os termos de uso do ListenBrainz (armazenamento, exibição, uso comercial): a página `listenbrainz.org/terms-of-service` também é montada por JavaScript.
+
+**Identificadores.** As respostas observadas trazem `recording_msid` e `artist_mbid`, identificadores do MusicBrainz, e não ISRC.
+
+### 5.3 Apple Music
+
+| Dado | Endpoint | Detalhe | Fonte |
+| --- | --- | --- | --- |
+| O que está tocando | não consta | O grupo "History" lista só o que já tocou: faixas, recursos e estações recentes, "heavy rotation" e adicionados recentemente. | [History](https://developer.apple.com/documentation/applemusicapi/history) |
+| Tocadas recentes | `GET /v1/me/recent/played/tracks` | `limit` padrão 30, máximo 30; `offset`; `types` entre `songs`, `library-songs`, `music-videos` e `library-music-videos`. | [Get Recently Played Tracks](https://developer.apple.com/documentation/applemusicapi/get-v1-me-recent-played-tracks) |
+| Álbuns, playlists e estações recentes | `GET /v1/me/recent/played` | `limit` padrão 10, máximo 10. | [Get Recently Played Resources](https://developer.apple.com/documentation/applemusicapi/get-recently-played-resources) |
+| Mais ouvidos | `GET /v1/me/music-summaries` (Replay) | `views`: `top-artists`, `top-albums`, `top-songs`. `filter[year]`: "The value is always latest", isto é, só o último ano elegível; não há janelas de semanas ou meses. | [Get the user's replay data](https://developer.apple.com/documentation/applemusicapi/get-the-user's-replay-data) |
+| Em alta rotação | `GET /v1/me/history/heavy-rotation` | Conteúdo que a pessoa mais repete. | [Get Heavy Rotation Content](https://developer.apple.com/documentation/applemusicapi/get-heavy-rotation-content) |
+| Playlists | `GET /v1/me/library/playlists` | Playlists da biblioteca da pessoa. | [Get All Library Playlists](https://developer.apple.com/documentation/applemusicapi/get-all-library-playlists) |
+
+**Modelo de acesso.** Duas credenciais. O *developer token* é um JWT assinado com a chave privada do MusicKit (ES256), com validade máxima de 6 meses (`exp` até 15.777.000 segundos), e exige ser "member of the Apple Developer Program" ([Generating Developer Tokens](https://developer.apple.com/documentation/applemusicapi/generating-developer-tokens)). O *Music User Token* vai em toda requisição de "data specific to an Apple Music subscriber" e é obtido por pessoa, pelo MusicKit ([User Authentication for MusicKit](https://developer.apple.com/documentation/applemusicapi/user-authentication-for-musickit)).
+
+**Custo.** Apple Developer Program: **US$ 99 por ano** ("$99 annual membership") ([Apple Developer Program](https://developer.apple.com/programs/)).
+
+**Limites.** Só os de página, acima. **Sem fonte primária** para rate limit em números: a página de requisições e respostas não traz ([Handling Requests and Responses](https://developer.apple.com/documentation/applemusicapi/handling-requests-and-responses)). As páginas lidas não citam teto de usuários por app. **Não lido:** o contrato do Apple Developer Program, onde ficam as regras de armazenamento e exibição.
+
+**Para um Momento.** O player embutido da Apple funciona sem login de quem visita: "Listeners not logged in to Apple Music can play a 30-second clip of a song"; logado, "listeners can hear full tracks without ever leaving your website" ([Apple Music Marketing Tools](https://artists.apple.com/support/1117-apple-music-marketing-tools)). A faixa na API traz `isrc` e `previews` ("The preview assets for the song") ([Songs.Attributes](https://developer.apple.com/documentation/applemusicapi/songs/attributes-data.dictionary)).
+
+### 5.4 Deezer
+
+**Modelo de acesso** ([Terms of use](https://developers.deezer.com/termsofuse), "Last updated: 27 October 2026"):
+
+- **Acesso seletivo, por candidatura.** "Access to the Services is granted on a selective basis": quem quer virar desenvolvedor descreve o uso pretendido, e a Deezer aprova, recusa ou aprova com condições, sem obrigação de justificar nem de responder em prazo algum (seção II).
+- **Só uso privado e não comercial.** Sem acordo escrito à parte, o desenvolvedor não pode obter "any revenue, income or other consideration", por assinatura, anúncio ou outro meio (seção IV.1). **Sem fonte** para preço de acordo comercial.
+- **Sem banco próprio e sem cópia local:** "not authorised to extract Content in order to make a separate database" nem "to make any local copy of any Content" (seção IV.4).
+- **Áudio só pelo widget:** o acesso de usuários a gravações, "whether excerpts or full-length", "is only authorised through the Deezer Widget, to the exclusion of any other use or access" (seção IV.3).
+- **Som com imagem é proibido:** "The Developer shall not combine any Content with visual or audiovisual images" (seção IV.2). Pega o Momento do mesmo jeito que a regra do Spotify (seção 3.3).
+- **A documentação da API fica atrás de login:** a página responde "You have to login to accept the terms and conditions of the simple API" ([API](https://developers.deezer.com/api)). Por isso os itens abaixo são observação, e não documentação.
+
+**Dados (observado em 06/12/2026, sem token, em `api.deezer.com`):**
+
+| Dado | Chamada | Resultado |
+| --- | --- | --- |
+| Tocadas recentes | `GET /user/{id}/history` | Erro `OAuthException`: "An active access token must be used to query information about the current user". Exige token da pessoa. |
+| Mais ouvidos | `GET /user/{id}/charts/tracks` | Respondeu 200 com faixas, sem token. |
+| Playlists | `GET /user/{id}/playlists` | Respondeu 200 com as playlists públicas, sem token. |
+| Faixa | `GET /track/{id}` | Respondeu 200 com `isrc`, `link` e `preview`, uma URL de MP3 assinada e com validade embutida (`exp=`). |
+| O que está tocando | **Sem fonte primária** | A documentação está atrás de login. |
+
+**Limites:** os termos falam em "rate limits, quotas" sem números (seção IV.10). **Sem fonte primária** para o número; a página que o traria exige login.
+
+### 5.5 Outras
+
+- **Tidal.** A especificação OpenAPI publicada pela organização `tidal-music` (versão 2026.12.04.1, 350 caminhos) descreve dois fluxos: Authorization Code com PKCE, por pessoa, e Client Credentials, para o catálogo. Escopos de leitura: `user.read`, `collection.read`, `playlists.read`, `recommendations.read`, `search.read`, `entitlements.read`, além de `playback`. Há playlists (`/playlists`), coleção da pessoa (`/userCollectionTracks/{id}`, `/userCollectionArtists/{id}`, `/userCollectionAlbums/{id}`, `/userCollectionPlaylists/{id}`) e mixes (`/userDailyMixes/{id}`, `/userDiscoveryMixes/{id}`). **Não há caminho de histórico de escuta nem de mais ouvidos**; os únicos caminhos com "history" são de histórico de busca. Existe `/userPlaybackStates/{id}`, com a relação `activePlayer`, descrito só como "Retrieves single userPlaybackState by id". **Ambíguo:** a especificação não diz se ele entrega a faixa em reprodução. As rotas listam 429 entre as respostas, sem número ([TIDAL API, OpenAPI](https://tidal-music.github.io/tidal-api-reference/tidal-api-oas.json)). **Sem fonte primária lida** para custo, aprovação de app e limites: o portal `developer.tidal.com` é montado por JavaScript e veio vazio.
+- **YouTube e YouTube Music.** A referência do recurso `channels` da YouTube Data API documenta, em `contentDetails.relatedPlaylists`, só `likes` e `uploads`; a página não traz campo nem método de histórico ([Channels](https://developers.google.com/youtube/v3/docs/channels)). **Sem fonte primária** que afirme a existência ou a ausência de uma API oficial do YouTube Music.
+- **Arquivo exportado do Spotify.** Já descrito na seção 4.3: histórico completo, estático, pedido à mão pela própria pessoa.
+- **Não lidas nesta pesquisa:** SoundCloud, Amazon Music e Bandcamp.
+
+### 5.6 Comparação
+
+| Fonte | Tocando agora | Tocadas recentes | Mais ouvidos | Playlists | Como a pessoa entra | Limites | Custo |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Spotify**, Web API em Development Mode | Sim | Sim, 50 por chamada | Sim, 3 janelas | Sim; faixas só das playlists próprias | OAuth por pessoa, mais cadastro na allowlist | 5 pessoas por app; cota sem número público; novo login a cada 6 meses | Premium do dono do app: R$ 23,90 por mês no plano Individual ([Spotify Premium](https://www.spotify.com/br-pt/premium/)) |
+| **Last.fm** | Sim | Sim, 200 por página, histórico inteiro | Sim, 6 períodos | Não | Informa o nome de usuário; liga o Spotify na conta do Last.fm | 2 requisições por segundo em média e 50 mil por mês; cache de até 50 MB; sem capas | Pro do desenvolvedor: US$ 4,99 por mês ou US$ 49,99 por ano; uso comercial sob consulta |
+| **ListenBrainz** | Sim | Sim, até 1.000 por chamada | Sim, 9 intervalos, quando calculados | Sim | Informa o nome de usuário; leitura pública sem token | 1 chamada por segundo por cliente | US$ 0 no uso pessoal; comercial a partir de US$ 100 por mês (ambíguo se cobre esta API) |
+| **Apple Music** | Não consta | Sim, 30 faixas por chamada | Replay do último ano; alta rotação | Sim, as da biblioteca | Music User Token por pessoa, assinante | Rate limit sem número público | Apple Developer Program: US$ 99 por ano |
+| **Deezer** | Sem fonte | Exige token da pessoa | Observado sem token | Públicas, observado sem token | Depende de a Deezer aprovar a candidatura do desenvolvedor | Sem número público | Sem preço; só uso não comercial |
+| **Tidal** | Ambíguo | Não consta | Não consta | Sim | OAuth com PKCE por pessoa | 429 sem número | Sem fonte |
+
+Três fatos atravessam a tabela:
+
+- **Só Last.fm e ListenBrainz entregam tocando agora, recentes e mais ouvidos sem OAuth por pessoa no lowprofile e sem teto de pessoas declarado.** Os dois dependem de a pessoa ter conta lá e de a ligação com o Spotify, que é deles, seguir de pé. Dos dois, só o ListenBrainz tem playlists.
+- **Apple Music, Deezer e Tidal são fontes paralelas**, para quem ouve nesses serviços. Nenhuma delas recebe as tocadas do Spotify.
+- **ISRC é o identificador comum de gravação** entre Spotify (`external_ids`, seção 1.1), Apple Music (`isrc`) e Deezer (`isrc`, observado). O ListenBrainz usa identificadores do MusicBrainz.
+
+## Sugestão
+
+Opcional, e uma só. A decisão é do dono, no ticket de conversa.
+
+Desenhar a costura do Pilar Música como **uma fonte por bloco rotulado**: cada fonte responde às mesmas quatro leituras (tocando agora, recentes, mais ouvidos, playlists) atrás de uma interface comum, e a tela nunca mistura itens de fontes diferentes na mesma lista nem calcula ranking próprio. É o desenho que as regras das seções 2.1, 2.3 e 2.4 deixam de pé sem leitura arriscada. No MVP, o bloco é o do Spotify pela Web API, que comporta as duas contas. Para depois do teto de 5, a segunda fonte com menor atrito é o ListenBrainz (US$ 0, sem teto de pessoas, com playlists) ou o Last.fm (US$ 4,99 por mês, sem playlists e sem capas).
 
 ## O que ficou sem fonte
 
-A apurar.
+**Spotify**
+
+- Quantas tocadas o `recently-played` guarda para trás (seção 1.2).
+- Os números do rate limit e da cota do Development Mode (seção 1.4).
+- Se `genres` ainda vem preenchido para apps novos (seção 1.3).
+- Qualquer prazo, em horas ou dias, para o cache (seção 2.1).
+- A regra exata de prévia ou faixa inteira no Embed para quem visita sem login; há só um teste medido (seção 3.2).
+- Se `GET /search` funciona só com o token do app em app novo (seção 3.4).
+- O que o painel faz no sexto usuário, se o dono conta entre os 5 e se há limite para o rodízio da allowlist (seção 4.2).
+- Se as contas convidadas precisam de Premium: há só relato de fórum (seção 4.1).
+- O que conta como "sincronizar" som e imagem, e o caso exato de um Pilar com várias fontes: os textos são ambíguos (seções 2.4 e 3.3).
+
+**Outras fontes**
+
+- **Last.fm:** data e versão dos termos; preço do uso comercial; máximo de `limit` nos métodos de mais ouvidos.
+- **ListenBrainz:** o fluxo de conexão do Spotify e se ele funciona sob as regras de 2026; os termos de uso; se as faixas de preço da MetaBrainz cobrem a API; a frequência de cálculo das estatísticas.
+- **Apple Music:** rate limit em números; endpoint de "tocando agora"; regras de armazenamento e exibição, que ficam no contrato do Apple Developer Program, não lido.
+- **Deezer:** toda a documentação da API, que fica atrás de login: limites, permissões, "tocando agora"; prazo de aprovação da candidatura; o que o widget toca para quem não tem login.
+- **Tidal:** custo, aprovação de app, limites e o que `userPlaybackStates` devolve.
+- **YouTube Music:** se existe API oficial.
+- **SoundCloud, Amazon Music e Bandcamp:** não lidas.
+
+**O que só um teste com o app real responde:** os três itens do Spotify marcados como "Ambíguo" que dependem de comportamento (`genres`, busca com Client Credentials, prévia no Embed) e a frequência segura de consulta sob a cota.
