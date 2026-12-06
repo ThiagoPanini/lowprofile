@@ -1,4 +1,4 @@
-Estado: em andamento
+Estado: concluída
 
 # Autenticação e identidade
 
@@ -8,9 +8,20 @@ Pesquisa do ticket [#11](https://github.com/ThiagoPanini/lowprofile/issues/11) d
 
 Onde mora a autenticação do lowprofile e com que ela é feita? Itens: lugar (Next.js, backend Python ou provedor de identidade à parte), login, contas ligadas (tokens das Integrações), Perfil privado e custo em 2, 100 e 10 mil contas.
 
-## Achados
+## 1. Resposta curta
 
-(em preenchimento; blocos abaixo já conferidos na fonte)
+- **Lugar.** Há quatro lugares possíveis. No **Next.js**, o Better Auth (1.7.29, MIT) é a opção viva: o Auth.js passou ao time do Better Auth em 2025, a v5 nunca saiu de beta e o próprio time recomenda começar projeto novo no Better Auth; o Lucia foi descontinuado (seção 2). No **Python** não há biblioteca que cubra tudo: o FastAPI Users está em modo de manutenção e o resto são peças (seção 3). **Provedor auto-hospedado** existe e cabe no Coolify (Keycloak, Logto, Authentik e SuperTokens têm serviço de um clique; Zitadel não), ao custo de 0,5 a 2 GB ou mais de memória e de uma tela de login fora do app (seção 4). **Serviço** (Clerk, WorkOS, Auth0) é gratuito na faixa do ticket (seção 5).
+- **Sessão nos dois runtimes.** Cinco desenhos, com o caminho da requisição de cada um, na seção 6. Em resumo: ou o Python lê a sessão no banco compartilhado (revogação imediata, acoplado ao esquema da biblioteca), ou recebe um JWT curto e o valida por JWKS (sem acoplamento de banco, com janela de revogação), ou é ele mesmo o dono da sessão.
+- **Login.** Google, GitHub e e-mail com senha existem em todas as famílias. Passkeys: plugin no Better Auth, de fábrica no Keycloak, pagas no Clerk. Link mágico e e-mail com senha exigem envio de e-mail pelo app (seção 7).
+- **Contas ligadas.** Spotify e GitHub obrigam a guardar refresh token, renovar sozinho e pedir reconexão periódica: o refresh token do Spotify vence em 6 meses, e apps do GitHub registrados a partir de 05/01/2027 só recebem token de usuário que expira. Os tokens podem morar na biblioteca de login, no backend Python ou no cofre de um provedor (seção 8).
+- **Perfil privado.** A rota do Perfil tem sessão opcional; quem decide é o Python, que precisa receber a identidade de quem olha também nas chamadas feitas pelo servidor do Next.js; o `proxy.ts` não serve de barreira; a Cloudflare não guarda HTML em cache por padrão (seção 10).
+- **Custo.** Zero em 2 e em 100 contas para todas as opções; em 10 mil contas, de zero a US$ 200 por mês, salvo planos pagos escolhidos por recurso (seção 11).
+
+**Requisitos confirmados** (do mapa): frontend Next.js, backend Python em clean architecture, Coolify numa VPS única atrás da Cloudflare; MVP com duas contas do dono; cada pessoa conecta o próprio Spotify; o Pilar Música nasce preparado para várias fontes.
+
+**Hipóteses** (do ticket e do briefing): login por Google, GitHub e e-mail com senha; passkeys e link mágico como opções; GitHub como Integração do Pilar Software.
+
+**Decisões pendentes** (ficam para o ticket [#21](https://github.com/ThiagoPanini/lowprofile/issues/21)): o lugar da autenticação; a topologia BFF ou direta; a ponte de sessão para o Python; os métodos de login do MVP e se há cadastro; onde moram os tokens das Integrações; quem vê um Perfil privado além do dono.
 
 ## 2. Lugar A: autenticação no Next.js
 
@@ -25,9 +36,9 @@ Onde mora a autenticação do lowprofile e com que ela é feita? Itens: lugar (N
   3. **Banco compartilhado**: como a sessão é uma linha no Postgres, o outro serviço pode ler a tabela `session` direto. Isto não é um recurso documentado para Python; é consequência do esquema público das tabelas ([sessão](https://www.better-auth.com/docs/concepts/session-management)). É o que o ADR 0011 do projeto `ethitorial`, do mesmo dono, adotou em junho de 2026 (hábito, ver seção 9).
 - **Cookie entre subdomínios.** `advanced.crossSubDomainCookies` com `domain` faz o cookie valer em `lowprofile.dev` e `api.lowprofile.dev`; a doc pede o escopo mais estreito possível e alerta para subdomínios não confiáveis. Para Safari, API em outro domínio registrável perde o cookie (ITP); as saídas documentadas são proxy reverso no domínio do frontend ou domínio pai compartilhado ([cookies](https://www.better-auth.com/docs/concepts/cookies)).
 - **Next.js.** O handler monta em `app/api/auth/[...all]/route.ts`; em Server Components a sessão sai de `auth.api.getSession({ headers: await headers() })`; no Next.js 16 o `middleware.ts` virou `proxy.ts` e roda em Node, o que permite validar a sessão inteira ali. A doc avisa que `getSessionCookie` "only checks for the existence of a session cookie; it does **not** validate it" e que cada página ou rota deve refazer a checagem ([integração Next.js](https://www.better-auth.com/docs/integrations/next)).
-- **Login.** Google, GitHub e Spotify são `socialProviders` de fábrica ([GitHub](https://www.better-auth.com/docs/authentication/github), [Spotify](https://www.better-auth.com/docs/authentication/spotify)). E-mail e senha usa scrypt por padrão, senha de 8 a 128 caracteres, e a verificação de e-mail é opcional; quem envia os e-mails de verificação e de reset é o próprio app (`sendVerificationEmail`, `sendResetPassword`) ([e-mail e senha](https://www.better-auth.com/docs/authentication/email-password), [segurança](https://www.better-auth.com/docs/reference/security)). Passkeys: pacote `@better-auth/passkey`, sobre SimpleWebAuthn, com `rpID`, `rpName` e `origin`; por padrão só quem já está logado registra uma passkey (`registration.requireSession` = true) ([passkey](https://www.better-auth.com/docs/plugins/passkey)). Link mágico: plugin `magicLink`, validade padrão de 300 segundos, e o app envia o e-mail em `sendMagicLink` ([link mágico](https://www.better-auth.com/docs/plugins/magic-link)).
+- **Login.** Google, GitHub e Spotify são `socialProviders` de fábrica ([GitHub](https://www.better-auth.com/docs/authentication/github), [Spotify](https://www.better-auth.com/docs/authentication/spotify); o Google aparece na [página de OAuth](https://www.better-auth.com/docs/concepts/oauth)). E-mail e senha usa scrypt por padrão, senha de 8 a 128 caracteres, e a verificação de e-mail é opcional; quem envia os e-mails de verificação e de reset é o próprio app (`sendVerificationEmail`, `sendResetPassword`) ([e-mail e senha](https://www.better-auth.com/docs/authentication/email-password), [segurança](https://www.better-auth.com/docs/reference/security)). Passkeys: pacote `@better-auth/passkey`, sobre SimpleWebAuthn, com `rpID`, `rpName` e `origin`; por padrão só quem já está logado registra uma passkey (`registration.requireSession` = true) ([passkey](https://www.better-auth.com/docs/plugins/passkey)). Link mágico: plugin `magicLink`, validade padrão de 300 segundos, e o app envia o e-mail em `sendMagicLink` ([link mágico](https://www.better-auth.com/docs/plugins/magic-link)).
 - **Contas ligadas e tokens de provedor.** A tabela `account` guarda `accessToken`, `refreshToken`, `idToken`, `accessTokenExpiresAt`, `refreshTokenExpiresAt` e `scope` por provedor. `linkSocial` liga um provedor a quem já está logado e pode pedir `scopes` a mais; `getAccessToken` devolve o token e "If its access token is expired, Better Auth refreshes it before returning it" ([OAuth](https://www.better-auth.com/docs/concepts/oauth)). O vínculo automático por e-mail igual vem ligado (`accountLinking.enabled` = true) e pode ser travado com `disableImplicitLinking`; `allowDifferentEmails` permite ligar conta de e-mail diferente ([usuários e contas](https://www.better-auth.com/docs/concepts/users-accounts)).
-- **Cifra dos tokens.** "Better Auth doesn't encrypt tokens by default and that's intentional" ([usuários e contas](https://www.better-auth.com/docs/concepts/users-accounts)); a opção `account.encryptOAuthTokens` existe e vem `false` ([opções](https://www.better-auth.com/docs/reference/options)). Ligada, a cifra usa o segredo do Better Auth, que vive no Next.js: o Python que lesse a tabela `account` direto precisaria reimplementar a decifragem (formato não conferido, ver "Sem fonte").
+- **Cifra dos tokens.** "Better Auth doesn't encrypt tokens by default and that's intentional" ([usuários e contas](https://www.better-auth.com/docs/concepts/users-accounts)); a opção `account.encryptOAuthTokens` existe e vem `false` ([opções](https://www.better-auth.com/docs/reference/options)). Ligada, a cifra é feita pelo Better Auth dentro do Next.js: o Python que lesse a tabela `account` direto precisaria reimplementar a decifragem (chave e formato não conferidos, seção 13).
 - **Histórico de segurança.** O repo tem 49 advisories publicados até 06/12/2026 (medido em `gh api repos/better-auth/better-auth/security-advisories`). A maioria está em plugins que este projeto não usaria (`sso`, `scim`, `oauth-provider`, `stripe`, `expo`, `electron`), mas há itens do núcleo em 2026: "OAuth state can be used as a Magic Link to sign in as another user" (crítico, 30/09/2026), "OAuth sign-in can link to an account an attacker registered in advance" (alto, 31/05/2026), "Session cookie cache can let users skip two-factor authentication" (alto, 01/04/2026), "Revoked sessions can stay valid with secondary storage or the cookie cache" (médio, 03/11/2026) e, no plugin de passkey, "Passkey verification does not enforce origin or user verification" (baixo, 03/11/2026) ([advisories](https://github.com/better-auth/better-auth/security/advisories)). Leitura: o projeto corrige e publica rápido, e exige manter a versão em dia.
 
 ### 2.2 Auth.js (NextAuth)
@@ -42,23 +53,23 @@ Onde mora a autenticação do lowprofile e com que ela é feita? Itens: lugar (N
 
 ## 3. Lugar B: autenticação no backend Python
 
-Não existe, em dezembro de 2026, um equivalente do Better Auth em Python que cubra sozinho login social, senha, passkey, link mágico e sessão. O que existe são peças:
+Entre as bibliotecas conferidas em dezembro de 2026, nenhuma cobre sozinha login social, senha, passkey, link mágico e sessão em Python, como o Better Auth cobre em TypeScript. O que há são peças:
 
 | Peça | O que entrega | Estado em 06/12/2026 | Fonte |
 |---|---|---|---|
 | FastAPI Users 15.0.5 | Rotas prontas de cadastro, login, reset e verificação; login social OAuth2; transporte por cookie ou header; estratégia JWT, banco ou Redis. Sem passkey e sem link mágico. | "This project is now in maintenance mode", "no new features will be added"; os mantenedores dizem trabalhar num toolkit novo que vai substituí-lo. Última release em 27/03/2026. | [README](https://github.com/fastapi-users/fastapi-users) |
-| Authlib 1.9.11 | Cliente OAuth 2.0 e OIDC (fluxo de autorização, troca de código, refresh) e primitivas JOSE. Não cuida de sessão de usuário nem de senha. | Ativo: release em 02/12/2026. | [PyPI](https://pypi.org/project/Authlib/), [repo](https://github.com/authlib/authlib) |
+| Authlib 1.9.11 | Cliente OAuth 2.0 e OIDC (fluxo de autorização, troca de código, refresh) e primitivas JOSE. Não cuida de sessão de usuário nem de senha. Descrição sem fonte primária (seção 13); só a versão foi medida. | Ativo: release em 02/12/2026. | [PyPI](https://pypi.org/project/Authlib/), [repo](https://github.com/authlib/authlib) |
 | PyJWT 2.15.1 | Valida JWT; `PyJWKClient` busca e guarda em cache o JWKS de um endpoint e refaz a busca quando o `kid` não está no cache. EdDSA, RS256 e ES256 exigem o pacote `cryptography`. | Ativo: release em 28/09/2026. | [uso](https://pyjwt.readthedocs.io/en/stable/usage.html) |
 | py_webauthn 3.0.1 | Lado servidor do WebAuthn: gera opções e verifica registro e autenticação. Guardar desafio e credencial "is left up to the RP". | Ativo: release em 25/09/2026, Python 3.10+. | [README](https://github.com/duo-labs/py_webauthn) |
-| pwdlib 0.4.2 / argon2-cffi 25.1.0 | Hash de senha (Argon2). | pwdlib: release em 15/11/2026. | [PyPI pwdlib](https://pypi.org/project/pwdlib/), [PyPI argon2-cffi](https://pypi.org/project/argon2-cffi/) |
+| pwdlib 0.4.2 / argon2-cffi 25.1.0 | Hash de senha (Argon2). Descrição sem fonte primária (seção 13). | pwdlib: release em 15/11/2026. | [PyPI pwdlib](https://pypi.org/project/pwdlib/), [PyPI argon2-cffi](https://pypi.org/project/argon2-cffi/) |
 
-Consequência factual: com a autenticação no Python, sessão em cookie, CSRF, vínculo de contas, fluxo de reset e telas de login são código do projeto, montado sobre essas peças; ou se adota o FastAPI Users sabendo que ele está congelado. O SuperTokens (seção 4.5) é a alternativa que põe a lógica de autenticação no processo Python por SDK, com um serviço Java ao lado.
+Consequência factual: com a autenticação no Python, sessão em cookie, CSRF, vínculo de contas, fluxo de reset e telas de login são código do projeto, montado sobre essas peças; ou se adota o FastAPI Users sabendo que ele está congelado. O SuperTokens (seção 4.5) é a alternativa que põe a lógica de autenticação no processo Python por SDK, com um serviço central ao lado.
 
 ## 4. Lugar C: provedor de identidade auto-hospedado no Coolify
 
 Catálogo de serviços de um clique do Coolify, conferido em 06/12/2026: **Authentik, Keycloak, Logto, Pocket ID e Supertokens** estão na lista (categoria Security), além de Supabase, Appwrite e PocketBase; **Zitadel, Ory Kratos e Hanko não estão** e entrariam por Docker Compose próprio ([catálogo](https://coolify.io/docs/services/all)).
 
-Todos falam OIDC: o lowprofile vira um cliente, o navegador é redirecionado para a tela de login do provedor (outro subdomínio, por exemplo `auth.lowprofile.dev`) e os dois runtimes validam tokens JWT pelo JWKS do provedor.
+Keycloak, Zitadel, Logto e Authentik são provedores OIDC (afirmação sem citação por produto, seção 13): o lowprofile vira um cliente, o navegador é redirecionado para a tela de login do provedor (outro subdomínio, por exemplo `auth.lowprofile.dev`) e os dois runtimes validam tokens JWT pelo JWKS do provedor.
 
 ### 4.1 Keycloak 26.8.2 (Apache-2.0)
 
@@ -85,7 +96,7 @@ Todos falam OIDC: o lowprofile vira um cliente, o navegador é redirecionado par
 
 ### 4.5 SuperTokens core v12.5.1 (Apache-2.0 fora da pasta `ee/`)
 
-- **Desenho.** Um serviço central (Java) guarda usuários e sessões; a lógica de autenticação roda dentro do backend do app por SDK, e há SDK Python (`supertokens-python` 0.31.4) com exemplos para FastAPI, Flask e Django ([quickstart](https://supertokens.com/docs/quickstart/introduction), [PyPI](https://pypi.org/project/supertokens-python/)). É o único da lista em que o "lugar" da autenticação é o processo Python.
+- **Desenho.** Um serviço central guarda usuários e sessões; a lógica de autenticação roda dentro do backend do app por SDK, e há SDK Python (`supertokens-python` 0.31.4) com exemplos para FastAPI, Flask e Django ([quickstart](https://supertokens.com/docs/quickstart/introduction), [PyPI](https://pypi.org/project/supertokens-python/)). É o único da lista em que o "lugar" da autenticação é o processo Python.
 - **Preço.** "Self hosting the open source features is free without any limits!". Recursos pagos mesmo auto-hospedado: MFA a US$ 0,01 por MAU (mínimo US$ 100/mês) e **Account Linking a US$ 0,005 por MAU (mínimo US$ 100/mês)**. Cloud: sem cobrança abaixo de 5.000 MAU, depois US$ 0,02 por MAU ([preços](https://supertokens.com/pricing)).
 - **Licença.** Apache-2.0, exceto o conteúdo da pasta `ee/` ([LICENSE.md](https://github.com/supertokens/supertokens-core/blob/master/LICENSE.md)).
 
@@ -147,14 +158,19 @@ Entrar no lowprofile e conectar uma Integração são fluxos OAuth diferentes, c
 - **Spotify.** O access token dura 1 hora. "Refresh tokens issued to apps registered in the Developer Dashboard have a lifetime of 6 months" e "Refreshing an access token does not extend the refresh token's lifetime": **a cada seis meses a pessoa precisa reautorizar**, e a doc pede que o app prepare a reautorização antes do vencimento. Na renovação "a refresh token might not be included in each response"; quando vem um novo, guarda-se o novo. Token vencido ou revogado devolve `invalid_grant` ([Spotify](https://developer.spotify.com/documentation/web-api/tutorials/refreshing-tokens)). Redirect URI: HTTPS em produção e `127.0.0.1` em vez de `localhost` em desenvolvimento, segundo a doc do Better Auth ([doc](https://www.better-auth.com/docs/authentication/spotify)).
 - **GitHub.** Em GitHub App, "The user access token expires after eight hours, and the refresh token expires after six months". A partir de **5 de janeiro de 2027**, "newly registered GitHub Apps and OAuth apps on GitHub.com will only support expiring user access tokens" ([GitHub](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens)). Um app registrado depois dessa data não tem mais o token sem vencimento que a doc do Better Auth ainda descreve para OAuth apps ([doc](https://www.better-auth.com/docs/authentication/github)).
 
-Consequência para o desenho: nas duas Integrações o lowprofile guarda um refresh token de longa duração, renova o access token sozinho e precisa de um estado "Integração vencida, reconecte" no Painel.
+Fatos trazidos das pesquisas irmãs do mapa, não reapurados aqui:
+
+- **Spotify** ([pesquisa do Pilar Música](https://github.com/ThiagoPanini/lowprofile/blob/research/spotify-pilar-musica/docs/research/spotify-pilar-musica.md)): o prazo de 6 meses conta da autorização original, e o Spotify recomenda guardar a data da autorização, porque o token não a expõe. O vínculo entre o Perfil e a conta do Spotify deve usar o campo `account_id` de `GET /me`, imutável, e não o `id`.
+- **GitHub** (pesquisa do Pilar Software, branch `research/github-pilar-software`): app registrado a partir de 05/01/2027 só recebe token de usuário que expira em oito horas, com refresh token de uso único. Refresh token de uso único exige gravar o novo a cada renovação, de forma atômica: duas renovações em paralelo invalidam uma delas.
+
+Consequência para o desenho: nas duas Integrações o lowprofile guarda um refresh token de longa duração, renova o access token sozinho, grava o refresh token novo quando ele vem, registra a data da autorização e o identificador imutável da conta externa, e precisa de um estado "Integração vencida, reconecte" no Painel.
 
 ### 8.2 Onde o fluxo e os tokens podem morar
 
 | Lugar | Como funciona | Cifra em repouso | Quem renova | Fonte |
 |---|---|---|---|---|
 | **Na biblioteca de login (Better Auth)** | `linkSocial` com `scopes` liga o provedor a quem já está logado; os tokens vão para a tabela `account`. | Desligada por padrão; `account.encryptOAuthTokens` liga. | `getAccessToken` renova quando o token venceu. O sincronizador em Python teria de pedir o token ao Next.js ou ler e decifrar a tabela. | [OAuth](https://www.better-auth.com/docs/concepts/oauth), [opções](https://www.better-auth.com/docs/reference/options) |
-| **No backend Python** | O Python é o cliente OAuth da Integração (Authlib), com rotas próprias de conectar e de callback, e tabela própria de credenciais. Independe de onde mora o login. | Do projeto. A `cryptography` traz Fernet: "a message encrypted using it cannot be manipulated or read without the key" (AES-128-CBC com HMAC-SHA256), e `MultiFernet.rotate` recifra sob a chave nova na rotação. A chave fica fora do banco, como segredo do ambiente. | O próprio Python, que é quem sincroniza. | [Fernet](https://cryptography.io/en/latest/fernet/), [Authlib](https://pypi.org/project/Authlib/) |
+| **No backend Python** | O Python é o cliente OAuth da Integração (Authlib), com rotas próprias de conectar e de callback, e tabela própria de credenciais. Independe de onde mora o login. | Do projeto. A `cryptography` traz Fernet: "a message encrypted using it cannot be manipulated or read without the key" (AES-128-CBC com HMAC-SHA256), e `MultiFernet.rotate` recifra sob a chave nova na rotação. A chave ficaria fora do banco, como segredo do ambiente (observação desta pesquisa). | O próprio Python, que é quem sincroniza. | [Fernet](https://cryptography.io/en/latest/fernet/), [Authlib](https://pypi.org/project/Authlib/) |
 | **No provedor de identidade** | Logto Secret Vault (GitHub, Google, OAuth 2.0 padrão; cifrado; renova ao pedir); Keycloak `Store Token` (busca pelo endpoint do broker); WorkOS Pipes (guarda e renova; GitHub e provedor customizado); Auth0 Token Vault; Clerk `getUserOauthAccessToken`. | Logto: sim. Os demais: não conferido. | Logto e WorkOS: o provedor. | [Logto](https://docs.logto.io/secret-vault/federated-token-set), [Keycloak](https://github.com/keycloak/keycloak/blob/main/docs/documentation/server_admin/topics/identity-broker/tokens.adoc), [WorkOS](https://workos.com/docs/pipes), [Auth0](https://auth0.com/pricing), [Clerk](https://clerk.com/docs/reference/backend/user/get-user-oauth-access-token) |
 
 Observações desta pesquisa, sem fonte externa: (1) nos lugares 1 e 3 a Integração nasce como "conexão social" do sistema de login, então um Spotify conectado tende a virar também um jeito de entrar, o que o ticket quer manter separado; (2) o requisito fechado "o Pilar Música nasce preparado para várias fontes" pede um modelo de credencial por Integração que não dependa da lista de provedores de uma ferramenta de login; (3) vínculo automático por e-mail igual (`accountLinking`, ligado por padrão no Better Auth) é assunto de login, não de Integração, e teve advisory em 2026 (seção 2.1).
@@ -169,6 +185,62 @@ Medido em 06/12/2026 nos repositórios locais do dono (`package.json`, `pyprojec
 | `life-under-control` (ADR 0004, 26/06/2026) e `travelmanager` | `next-auth` 5.0.0-beta.31, Google com allowlist de e-mails, sessão em JWT sem tabela | FastAPI valida um JWT HS256 com PyJWT e segredo compartilhado | `next-auth` v5 nunca saiu de beta e o projeto está sob o time do Better Auth em modo de correção (seção 2.2). O próprio ADR registra que JWT sem tabela não revoga sessão antes do vencimento. |
 
 A allowlist de e-mails do ADR 0004 (rejeitar depois do OAuth quem não está na lista, sem cadastro aberto) é um mecanismo que serve ao MVP de duas contas do lowprofile em qualquer desenho; é observação, não fato de fonte externa.
+
+## 10. Perfil privado: o que o desenho de sessão precisa entregar
+
+O glossário define o Perfil como "público ou privado", em `/@nick`. Quem, além do dono, vê um Perfil privado não está especificado (decisão pendente, seção 1). Do lado da sessão, os fatos são:
+
+1. **A sessão é opcional na rota do Perfil.** `/@nick` atende três visitantes: anônimo, logado que não é o dono, e o dono. Isso exclui proteger a rota por redirecionamento no `proxy.ts`. O guia do Next.js reserva o Proxy para "optimistic checks" e diz que ele "should not be your only line of defense in protecting your data. The majority of security checks should be performed as close as possible to your data source" ([guia do Next.js, atualizado em 03/12/2026](https://nextjs.org/docs/app/guides/authentication)).
+2. **A decisão mora onde o dado mora, que é o Python.** Toda leitura de Perfil, Pilar ou Momento precisa chegar ao Python com a identidade de quem olha, ou explicitamente sem identidade. Qualquer desenho da seção 6 tem de entregar ao Python um identificador de usuário estável e verificável **também nas chamadas que o servidor do Next.js faz durante a renderização**, não só nas do navegador. Nos desenhos A2, C e D esse identificador é um claim do JWT; em A1 e B é o `userId` da linha de sessão.
+3. **O Next.js reflete, não decide.** O guia recomenda um Data Access Layer que verifica a sessão junto do dado e DTOs que devolvem só o que o visitante pode ver. Avisa que layouts "don't re-render on navigation, meaning the user session won't be checked on every route change" e que devolver `null` num layout para esconder conteúdo "is **not recommended**" ([guia](https://nextjs.org/docs/app/guides/authentication)). No lowprofile, o papel de DAL é a chamada ao Python: ele devolve o Perfil já filtrado, ou "não encontrado" para quem não pode ver.
+4. **Cache.** "The Cloudflare CDN does not cache HTML or JSON by default", e não guarda resposta com `Set-Cookie` nem com `Cache-Control` `private`, `no-store`, `no-cache` ou `max-age=0` ([Cloudflare](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)). O risco só aparece se uma regra de cache for criada para páginas de Perfil: aí a resposta de Perfil privado precisa sair com `Cache-Control: private` ou `no-store`. No Next.js, com Cache Components ligado, "reading the session and caching per-user data follow specific rules" ([guia](https://nextjs.org/docs/app/guides/authentication)).
+5. **Revogação.** Tornar um Perfil privado é mudança de dado e vale na leitura seguinte em qualquer desenho. O que varia é a revogação de sessão: imediata com sessão em banco (A1, B); com janela igual à validade do token nos desenhos com JWT, 15 minutos no padrão do plugin do Better Auth ([plugin JWT](https://www.better-auth.com/docs/plugins/jwt)).
+6. **Mídia.** Fotos e vídeos de Momentos de um Perfil privado precisam da mesma regra no endereço do arquivo, senão a URL direta mostra o que a página esconde. Observação desta pesquisa, sem fonte externa; pertence à decisão de armazenamento de mídia.
+
+## 11. Custo em 2, 100 e 10 mil contas
+
+Valores em US$ por mês, das páginas de preço lidas em 06/12/2026. Os serviços cobram por usuário ativo (MAU, MRU ou DAU), não por conta cadastrada; a tabela trata o número de contas como teto de ativos.
+
+| Opção | 2 contas | 100 contas | 10 mil contas | Observações | Fonte |
+|---|---|---|---|---|---|
+| Better Auth (biblioteca, no Next.js) | 0 | 0 | 0 | MIT. O "Infrastructure" é opcional: Starter 0, Pro 20/mês. | [preços](https://www.better-auth.com/pricing) |
+| Peças em Python | 0 | 0 | 0 | Licenças MIT e BSD. | Anexo A |
+| Keycloak, Zitadel, Logto OSS, Authentik OSS (auto-hospedados) | 0 | 0 | 0 | O custo é memória na VPS: Keycloak 1.250 MB de base; Zitadel cerca de 512 MB; Authentik mínimo de 2 GB; Logto recomenda 8 GiB. | seção 4 |
+| SuperTokens auto-hospedado | 0 | 0 | 0 | Account Linking e MFA são pagos mesmo auto-hospedado: mínimo de 100/mês cada. | [preços](https://supertokens.com/pricing) |
+| SuperTokens Cloud | 0 | 0 | 200 | Sem cobrança abaixo de 5.000 MAU; acima, 0,02 por MAU sobre todos (a página dá 7.000 MAU = 140). O valor de 10 mil é conta desta pesquisa: 10.000 × 0,02. | [preços](https://supertokens.com/pricing) |
+| Clerk | 0 | 0 | 0 | Hobby cobre 50.000 MRU, com até 3 conexões sociais e **sem passkeys**. Pro: 25/mês (20 no anual), necessário para passkeys. | [preços](https://clerk.com/pricing) |
+| WorkOS AuthKit | 0 | 0 | 0 | Grátis até 1 milhão de MAU. Domínio próprio: 99/mês. Preço do Pipes não listado. | [preços](https://workos.com/pricing) |
+| Auth0 | 0 | 0 | 0 no Free; 700 no Essentials; 1.600 no Professional | Free até 25.000 MAU, com passkeys e 1 domínio próprio. Essentials parte de 35/mês e Professional de 240/mês, ambos no degrau de 500 MAU. | [preços](https://auth0.com/pricing) |
+| Zitadel Cloud | 0 | 0 se até 100 ativos por dia | 100 | Free: 100 DAU e 3 provedores externos. Pro: 100/mês com 25.000 DAU incluídos. | [preços](https://zitadel.com/pricing), [detalhe](https://zitadel.com/pricing/detail) |
+| Logto Cloud | 0 | 0 | 0 | Free até 50 mil MAU, com 3 conectores sociais. Pro a partir de 24/mês. | [preços](https://logto.io/pricing) |
+| Authentik Enterprise | 0,04 | 2 | 200 | 0,02 por usuário externo por mês, cobrança anual; contas desta pesquisa. Nada do que o ticket pede exige o Enterprise. | [preços](https://goauthentik.io/pricing/) |
+
+Leitura: até 10 mil contas, nenhuma opção custa mais que US$ 200 por mês e quase todas custam zero. O preço não separa as opções nessa faixa; o que separa é memória na VPS (provedores auto-hospedados), onde ficam os dados de usuário (serviços) e quanto código o projeto mantém (Python). O custo de envio de e-mail, exigido por senha e por link mágico, não foi levantado (seção 13).
+
+## 12. Sugestão
+
+Uma só, e a decisão é do dono, no ticket [#21](https://github.com/ThiagoPanini/lowprofile/issues/21):
+
+**Sugestão:** autenticação no Next.js com Better Auth (sessão em banco, no mesmo Postgres), topologia BFF, ponte para o Python pelo plugin JWT validado por JWKS (desenho A2), e o OAuth das Integrações inteiro no backend Python, com tabela própria de credenciais cifradas.
+
+Por quê, pelos fatos acima: (1) é a biblioteca ativa do lado Next.js entre as conferidas (Auth.js em modo de correção, Lucia descontinuado), e nenhuma biblioteca Python conferida cobre o mesmo; (2) o login fica dentro do app, sem terceiro serviço na VPS e sem tela de login fora da direção visual; (3) o plugin JWT é a ponte que a própria biblioteca documenta para outro serviço, e deixa o Python dependente só de um contrato de token, não das tabelas de uma biblioteca TypeScript; (4) Spotify e GitHub exigem renovação e reconexão periódica, quem sincroniza é o Python, e o Pilar Música precisa aceitar outras fontes. Onde a sugestão perde: a revogação de sessão no Python tem janela de até 15 minutos (o desenho A1, hábito do `ethitorial`, não tem); o Next.js ganha conexão própria ao Postgres; e o histórico de 49 advisories pede atualização frequente da biblioteca.
+
+## 13. Sem fonte primária
+
+Itens afirmados sem conferência em fonte primária, ou que ficaram sem resposta:
+
+- **Better Auth:** o formato do cookie assinado `session_token` (como o Python separaria e verificaria a assinatura no desenho A1) e a chave e o formato usados por `encryptOAuthTokens` não foram lidos no código. Não foi verificado se um provedor ligado por `linkSocial` pode ser impedido de servir como login.
+- **Authlib, pwdlib, argon2-cffi:** as páginas de documentação do Authlib para Starlette e FastAPI devolveram 404; a descrição do que essas bibliotecas fazem vem do conhecimento do pesquisador, e só as versões foram medidas. O mesmo vale para `django-allauth` (65.23.1, 04/12/2026), `authx` e `fastapi-sso`, medidos só em versão.
+- **SuperTokens:** como o SDK Python verifica a sessão (a página de arquitetura devolveu 404) e se há passkeys.
+- **Zitadel, Logto, Authentik:** que são provedores OIDC foi afirmado sem citação por produto (a página de preços do Authentik lista OIDC). Não foram conferidos: passkeys e login social em Zitadel e Authentik; acesso a tokens de provedores externos em Zitadel e Authentik; preço por DAU adicional e definição de DAU no Zitadel Cloud.
+- **Clerk:** validade do token de sessão, se renova os tokens OAuth de conexões sociais, se o Spotify é provedor suportado, e o nome do helper de verificação no SDK Python.
+- **WorkOS:** preço do Pipes, se o Spotify está entre os provedores do Pipes, e o cookie usado pelo SDK de Next.js.
+- **Auth0:** a página de validação de access token só remete à validação padrão de JWT e exige conferir o `aud`; o funcionamento do Token Vault não foi lido.
+- **Google:** se um app que pede só escopos de login precisa de verificação para sair de "Testing" (a página veio cortada).
+- **Spotify:** a regra de redirect URI (HTTPS, `127.0.0.1`) foi lida na doc do Better Auth, não na do Spotify.
+- **Coolify:** roteamento por caminho no mesmo domínio (`/api` para o Python) e a rede interna entre os dois serviços não foram conferidos; pertencem à pesquisa de deploy.
+- **E-mail transacional:** provedor e custo do envio para verificação, reset de senha e link mágico não foram levantados.
+- **RAM da VPS:** não medida aqui; sem ela, o peso dos provedores auto-hospedados não vira veredito.
 
 ## Anexo A: versões e estado de manutenção, medidos em 06/12/2026
 
