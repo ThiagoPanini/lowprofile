@@ -84,4 +84,105 @@ Os arquivos de mídia dos Momentos (foto e vídeo) não entram nessa conta: o ba
 - **Proporcional ao MVP:** um Postgres de um clique no Coolify, na mesma VPS, com backup agendado para fora do servidor. Um banco só para dados, fila e avisos.
 - **Só se paga em escala:** réplica de leitura, pooler de conexões (PgBouncer), particionamento, banco gerenciado fora da VPS e banco de grafo. Preços de Postgres gerenciado não foram levantados neste ticket.
 
+### 1.5 Fatos de pesquisas irmãs que tocam o banco
+
+Registrados aqui sem reabrir a apuração; a fonte é a pesquisa irmã.
+
+- No Coolify o Postgres é um contêiner com `pg_dump` por cron, **sem PITR**; as versões oferecidas são 18 (padrão), 17 e 16. Durante o rolling update duas versões do código convivem, então **toda migração precisa ser compatível com a versão anterior do código**. Fonte: [pesquisa de deploy no Coolify](https://github.com/ThiagoPanini/lowprofile/blob/research/deploy-coolify/docs/research/deploy-coolify.md).
+- Se o login ficar no Next.js com Better Auth, ele ganha conexão própria ao mesmo Postgres e tabelas dele: o banco passa a ter **dois donos de DDL** (ver 2.4). Fonte: pesquisa irmã de autenticação, repassada pelo coordenador do mapa.
+- Os termos do Spotify só permitem cache temporário, proíbem guardar o histórico indefinidamente e calcular ranking próprio; as URLs de capa de playlist vencem em menos de um dia. Consequência para o modelo de dados: os dados do Spotify são cache com validade, não acervo. Fonte: pesquisa irmã da Integração com o Spotify, repassada pelo coordenador do mapa.
+
+## 2. Acesso a dados
+
+### 2.1 Estado das opções
+
+**SQLAlchemy.**
+- A série **2.1 é a "Current Release"** (2.1.10, de 04/12/2026; a primeira beta saiu em 21/01/2026). A **2.0 virou a série "Maintenance"**, que "accepts a limited set of critical bug fixes"; a 1.4 e anteriores estão em EOL. Fonte: [página de download](https://www.sqlalchemy.org/download.html).
+- O que muda da 2.0 para a 2.1, pela [guia de migração](https://docs.sqlalchemy.org/en/21/changelog/migration_21.html): Python mínimo 3.11; a dependência `greenlet` (exigida pelo asyncio) deixa de ser instalada por padrão e passa a vir só em `sqlalchemy[asyncio]`; **o driver padrão do Postgres passa de psycopg2 para psycopg 3** (URL `postgresql://`); suporte a `uuidv7()` do Postgres 18 em INSERT em lote; o autoflush da Session passa a ser incondicional.
+- Com asyncio: "A single instance of AsyncSession is not safe for use in multiple, concurrent tasks"; lazy loading implícito falha ("no implicit IO is allowed"); a doc recomenda `expire_on_commit=False`. Fonte: [extensão asyncio](https://docs.sqlalchemy.org/en/21/orm/extensions/asyncio.html).
+- A Session já é uma unidade de trabalho: guarda os objetos num identity map, mantém a transação aberta até commit ou rollback, e o flush "is known as the unit of work pattern". Fonte: [Session Basics](https://docs.sqlalchemy.org/en/21/orm/session_basics.html).
+
+**SQLModel.**
+- Está na **0.0.50** (13/11/2026) e segue na série 0.0.x; as notas de versão não trazem plano de 0.1 ou 1.0 nem declaração de estabilidade. Fonte: [notas de versão](https://sqlmodel.tiangolo.com/release-notes/).
+- Releases 0.0.x trazem quebras: a 0.0.45 (21/09/2026) mudou o padrão de `datetime` para UTC com fuso e passou a rejeitar parâmetro ingênuo; a 0.0.50 tirou o Python 3.10. O suporte à SQLAlchemy 2.1 chegou na 0.0.48 (06/10/2026). Fonte: [notas de versão](https://sqlmodel.tiangolo.com/release-notes/). A dependência declarada é `SQLAlchemy<2.2.0,>=2.0.14` e `pydantic>=2.11.0` ([PyPI](https://pypi.org/project/sqlmodel/)).
+- Define-se como "a thin layer on top of Pydantic and SQLAlchemy": a mesma classe é modelo SQLAlchemy e modelo Pydantic. A página inicial não cita migrações nem async. Fonte: [sqlmodel.tiangolo.com](https://sqlmodel.tiangolo.com/).
+- Consequência para clean architecture: o que a SQLModel vende é fundir numa classe a tabela, o esquema de borda e a entidade. É o oposto do requisito "sem vazar ORM para o domínio". Dá para usá-la só dentro do adapter, como modelo de persistência, mas aí ela não entrega nada que a SQLAlchemy 2.1 já não entregue. (Leitura da pesquisa a partir da autodescrição acima; não é afirmação da documentação.)
+
+**Alembic.**
+- Versão 1.20.1 (22/10/2026), exige `SQLAlchemy>=2.0` ([PyPI](https://pypi.org/project/alembic/)). É a ferramenta de migração da própria SQLAlchemy.
+- O autogenerate detecta tabela e coluna criadas ou removidas, mudança de nullable, índices, uniques nomeadas e FKs; **não detecta** renomeação de tabela nem de coluna, nem constraint sem nome. "autogenerate is not intended to be perfect. It is always necessary to manually review and correct the candidate migrations that autogenerate produces." Fonte: [Auto Generating Migrations](https://alembic.sqlalchemy.org/en/latest/autogenerate.html).
+
+**Drivers.** psycopg 3 (3.3.9, 12/11/2026) atende sync e async e tem row factories, entre elas `class_row`, que devolve cada linha como instância de uma dataclass, com efeito na tipagem estática ([Row factories](https://www.psycopg.org/psycopg3/docs/advanced/rows.html)). asyncpg está na 0.32.0 (06/10/2026) e é só async.
+
+**Outros ORMs vivos.**
+
+| Opção | O que é | Migração | Onde perde para este projeto |
+|---|---|---|---|
+| [Piccolo](https://github.com/piccolo-orm/piccolo) 1.40.0 | "a modern, async query builder and ORM", com User model, autenticação, migrações e admin embutidos; Postgres e SQLite | Própria | Active record (`await band.save()`): o modelo é a classe da biblioteca; comunidade menor (2,0 mil estrelas) |
+| [Tortoise ORM](https://tortoise.github.io/) 1.1.9 | ORM asyncio com "a familiar Django-like API"; Postgres via asyncpg | Própria desde a 1.0; o Aerich virou "legacy alternative" ([Migrations](https://tortoise.github.io/migration.html)) | Mesmo desenho de active record; só async |
+| [Peewee](https://github.com/coleifer/peewee) 4.5.3 | ORM pequeno, "now with asyncio" | Extensão própria (não lida) | Active record; não lido além do repositório |
+
+**SQL na mão, sem ORM.**
+- psycopg 3 com `class_row` mais uma ferramenta de migração em SQL puro: [dbmate](https://github.com/amacneil/dbmate) (v2.38.2, 19/11/2026, MIT) ou [Atlas](https://github.com/ariga/atlas) (v1.4.0, 17/11/2026). O Atlas tem plano Starter gratuito ("limited inspection and diffing, limited database support") e Pro a **US$ 9 por desenvolvedor por mês**, mais US$ 59 por mês por projeto de CI/CD; as licenças contam também agentes de IA que rodam o Atlas no CI ([preços](https://atlasgo.io/pricing)).
+- [aiosql](https://github.com/nackjicholson/aiosql) (consultas em arquivos `.sql`) segue ativo (push em 22/11/2026). [sqlc-gen-python](https://github.com/sqlc-dev/sqlc-gen-python) está parado: última release v1.3.0, de 22/01/2025. [encode/databases](https://github.com/encode/databases) foi arquivado.
+- [pgroll](https://github.com/xataio/pgroll) (Apache-2.0, push em 14/11/2026) se apresenta como "PostgreSQL zero-downtime migrations made easy"; interessa por causa da convivência de duas versões no rolling update (1.5). Só a descrição do repositório foi lida.
+
+**Repositório pronto.** [Advanced Alchemy](https://github.com/litestar-org/advanced-alchemy) 1.12.0 traz classes de repositório sync e async "for CRUD, filtering, pagination, and bulk operations on SQLAlchemy models". O repositório dela é tipado pelo modelo ORM, então não é, sozinho, um port de domínio.
+
+### 2.2 Clean architecture: três formas de conviver com a SQLAlchemy
+
+| Forma | Como é | Domínio fica livre de ORM? | Custo | Fonte |
+|---|---|---|---|---|
+| **A. Modelo declarativo é a entidade** | A classe de domínio herda de `DeclarativeBase` (ou é uma `SQLModel`) | Não | O menor; é o padrão dos tutoriais | Cosmic Python: "for simple cases, a decoupled domain model is harder work than a simple ORM/ActiveRecord pattern" ([cap. 2](https://www.cosmicpython.com/book/chapter_02_repository.html)) |
+| **B. Mapeamento imperativo** | Classe de domínio simples; `Table` definida à parte; `registry.map_imperatively()` liga as duas no arranque. "The ORM imports the domain model, and not the other way around" | Nos imports, sim. Em tempo de execução, não: "The Mapper applies modifications directly to the user-defined class" | Mapeamento mantido à mão; a classe precisa ser mutável para a Session rastrear | [Imperative Mapping](https://docs.sqlalchemy.org/en/21/orm/mapping_styles.html), [cap. 2](https://www.cosmicpython.com/book/chapter_02_repository.html) |
+| **C. Modelo de persistência separado** | `Table` (Core) ou classe ORM mora no adapter; funções explícitas traduzem linha para objeto de domínio e de volta | Sim, inclusive com `@dataclass(frozen=True)` | Código de tradução por entidade; sem identity map nem dirty tracking para o domínio: cada escrita é um comando explícito | SQLAlchemy Core é parte da mesma biblioteca; a tradução é código do projeto |
+
+- Sobre dataclasses: no mapeamento declarativo nativo de dataclasses, "Currently not supported are the `frozen` and `slots` features" ([ORM e dataclasses](https://docs.sqlalchemy.org/en/21/orm/dataclasses.html)). Sobre mapear imperativamente uma dataclass `frozen=True` a documentação não diz nada: **sem fonte primária**.
+- Quando não vale a camada: "if your app is a simple CRUD wrapper around a database, you don't need a domain model or a repository" ([cap. 2](https://www.cosmicpython.com/book/chapter_02_repository.html)). Clean architecture é requisito fechado do mapa, então isto fica como custo conhecido, não como opção.
+
+### 2.3 Unidade de trabalho
+
+- Definição usada em Python: a UoW é "our abstraction over the idea of atomic operations"; "SQLAlchemy already uses a UoW in the shape of the Session object", e o livro a embrulha para expor só iniciar, confirmar e descartar. Contras listados pelo próprio livro: o ORM talvez já dê atomicidade suficiente, e "You can go a long way just passing a session around". Fonte: [Cosmic Python, cap. 6](https://www.cosmicpython.com/book/chapter_06_uow.html).
+- **Hipótese do dono a validar** (skill `panlabs-python-standards`, posição 9): sem Unit of Work; o adapter é dono da transação, uma por método do repositório; o que cruza armazenamentos paga compensação explícita. O gatilho de reabertura da própria skill é "invariante tudo-ou-nada single-store atravessando dois repositórios".
+- **Onde a hipótese é testada no lowprofile:**
+  1. Renovar o token de uma Integração e gravar o par novo de forma atômica (os refresh tokens vencem: Spotify em 6 meses, GitHub com uso único, segundo as pesquisas irmãs). Cabe num método de um repositório: a hipótese se sustenta.
+  2. Publicar um Momento **e** enfileirar o processamento da mídia. Com fila no próprio Postgres e uma biblioteca que aceite a conexão da aplicação, as duas escritas cabem na mesma transação dentro do adapter (ver 3.3): a hipótese se sustenta. Com fila em Redis vira fluxo multi-store, e a skill já prevê o remédio (compensação, `claim → send → release`).
+- Conclusão factual: nenhuma fonte lida obriga a UoW injetada no caso de uso. A posição do dono depende, no caso 2, de a fila morar no mesmo banco.
+
+### 2.4 Migrações: onde o hábito do dono precisa de complemento
+
+A skill do dono (posição 20) pede dono único do DDL, migrações na raiz do app, um head, e migração ligada no arranque sob lock. Dois fatos de pesquisas irmãs mexem nisso:
+
+- **Rolling update.** Com duas versões do código no ar ao mesmo tempo, migrar no arranque só é seguro se cada migração for compatível com a versão anterior (expandir antes, contrair depois). O Alembic não verifica isso: a página do autogenerate não lista tal checagem ([Auto Generating Migrations](https://alembic.sqlalchemy.org/en/latest/autogenerate.html)).
+- **Dois donos de DDL.** Se o Better Auth criar tabelas no mesmo banco, o autogenerate do Alembic enxerga tabelas que não estão no `MetaData` do backend. A própria skill prevê a saída ("quem não é dono adota por baseline no-op mais teste de fidelidade"); o mecanismo do Alembic para ignorar objetos alheios ainda precisa de fonte (ver seção 7).
+
+### 2.5 Sync ou async
+
+Depende do framework web, que é o ticket #7. Fatos que valem para os dois lados: psycopg 3 serve aos dois modos; a SQLAlchemy async exige o extra `asyncio` e proíbe lazy loading implícito (2.1); asyncpg é só async.
+
+### 2.6 Proporção
+
+- **Proporcional ao MVP:** SQLAlchemy 2.1 com psycopg 3 e Alembic; um `MetaData`, um head de migração. A forma C custa código de tradução, mas o MVP tem poucas entidades.
+- **Só se paga em escala:** ferramenta de migração sem downtime (pgroll), plano pago do Atlas, réplicas e roteamento de leitura.
+
+## 3. Jobs
+
+_(em apuração; o que já está confirmado vem abaixo)_
+
+### 3.0 Fatos já confirmados
+
+- **Agendador sem biblioteca.** O Coolify tem Scheduled Tasks: roda um comando dentro do contêiner em execução, por expressão cron de cinco campos, com timeout; o despacho acontece a cada minuto; execução sobreposta da mesma tarefa é descartada; se o contêiner não estiver rodando, a execução é pulada; depois de 10 falhas seguidas com a primeira há mais de 24 horas, a tarefa é desativada. Fonte: [Scheduled tasks overview](https://coolify.io/docs/core/automation/scheduled-tasks/overview).
+- **Dependências declaradas** (campo `requires_dist` do PyPI, 06/12/2026):
+  - arq 0.28.0 exige `redis[hiredis]<6,>=4.2.0`, enquanto o redis-py está na 8.2.0; última release e último push em 16/04/2026.
+  - Dramatiq 2.2.1 tem extras `rabbitmq` e `redis`; nenhum de Postgres.
+  - Celery 5.7.0 depende de `kombu>=5.7.0`; extras `redis`, `sqs`, `sqlalchemy` (via kombu), entre outros.
+  - Taskiq 0.13.0 é o núcleo; os brokers vêm em pacotes à parte: `taskiq-redis` 1.2.4 (28/09/2026) e `taskiq-postgres` 0.11.0 (29/11/2026, drivers asyncpg, psycopg, psqlpy ou aiopg). O `taskiq-pg` parou na 0.2.0 (06/03/2025).
+  - Procrastinate 3.12.0 depende de `psycopg[pool]` e `croniter`; extras `django`, `sqlalchemy`, `alembic`.
+  - PgQueuer 2.3.1 usa asyncpg ou psycopg; extras `fastapi`, `web`, `opentelemetry`, `sentry`, `logfire`.
+  - Oban (Python) 0.8.0 exige Python 3.12 e psycopg.
+  - SAQ 0.26.5 tem extras `redis` (`<8.0`) e `postgres`. Huey 3.5.4 tem extras `redis`, `postgres` e SQLite. RQ 3.0.1 exige `redis>=5.0.1`.
+  - DBOS 3.7.0 depende de psycopg e SQLAlchemy. Chancy 0.26.0 usa psycopg, com extras `cron`, `web`, `django`.
+  - APScheduler: a 3.11.3 é a estável; a 4.0 segue em alfa desde 2023 (4.0.0a6 em 27/04/2025).
+- **No Coolify:** há templates de serviço para [Hatchet](https://coolify.io/docs/services/hatchet) e [RabbitMQ](https://coolify.io/docs/services/rabbitmq); Redis, KeyDB e Dragonfly são bancos de um clique, **sem backup agendado** ([Databases](https://coolify.io/docs/databases)); o mapa do site da documentação não tem página de Valkey.
+
 _(achados entram abaixo, bloco a bloco)_
