@@ -1,4 +1,4 @@
-Estado: em andamento
+Estado: concluída
 
 # Persistência e jobs do backend
 
@@ -8,11 +8,18 @@ Pesquisa do ticket [#8](https://github.com/ThiagoPanini/lowprofile/issues/8) do 
 
 Este arquivo informa e, no máximo, sugere. A decisão é do dono e acontece em outro ticket.
 
+## Resposta curta
+
+- **Banco:** a hipótese Postgres se sustenta. A versão 19 saiu em 19/11/2026; o Coolify oferece 18 (padrão), 17 e 16. O mesmo Postgres cobre dados, fila (`SKIP LOCKED`) e aviso entre processos (`LISTEN/NOTIFY`).
+- **Acesso a dados:** a SQLAlchemy 2.1 é a série atual e a 2.0 entrou em manutenção; o driver padrão virou psycopg 3. A SQLModel segue em 0.0.x, com quebras entre releases, e funde tabela, borda e entidade numa classe, o contrário do que o requisito de clean architecture pede. O Alembic é a migração de referência. Há três formas de conviver com clean architecture (2.2); só a de modelo de persistência separado aceita domínio em dataclass congelada.
+- **Jobs:** o arq está em "maintenance only mode". Celery e Dramatiq pedem broker (Redis ou RabbitMQ). Existe uma família viva de filas no próprio Postgres (Procrastinate, PgQueuer, Oban, Chancy, DBOS, e os modos Postgres de Taskiq, SAQ e Huey), com agendador embutido; três delas declaram enfileirar na mesma transação dos dados.
+- **Cache e tempo real:** nada no MVP de duas contas exige Redis. Ele passa a se justificar quando a biblioteca de jobs escolhida o exigir, ou em escala (3 casos listados em 4.3).
+
 ## Como ler
 
 - Cada afirmação traz o link da fonte primária ao lado.
-- "Não verificado" marca o que ficou sem fonte primária.
-- Seções: 1. Banco, 2. Acesso a dados, 3. Jobs, 4. Cache e tempo real, 5. Proporcional ao MVP e o que só se paga em escala, 6. Sugestão, 7. Sem fonte.
+- "Sem fonte primária" e "n/l" (não lido) marcam o que não foi confirmado na fonte; a seção 7 reúne tudo.
+- Seções: 0. Retrato das bibliotecas, 1. Banco, 2. Acesso a dados, 3. Jobs, 4. Cache e tempo real, 5. Proporção e hábito do dono, 6. Sugestão, 7. Sem fonte primária.
 
 ## 0. Retrato das bibliotecas em 06/12/2026
 
@@ -154,7 +161,7 @@ Registrados aqui sem reabrir a apuração; a fonte é a pesquisa irmã.
 A skill do dono (posição 20) pede dono único do DDL, migrações na raiz do app, um head, e migração ligada no arranque sob lock. Dois fatos de pesquisas irmãs mexem nisso:
 
 - **Rolling update.** Com duas versões do código no ar ao mesmo tempo, migrar no arranque só é seguro se cada migração for compatível com a versão anterior (expandir antes, contrair depois). O Alembic não verifica isso: a página do autogenerate não lista tal checagem ([Auto Generating Migrations](https://alembic.sqlalchemy.org/en/latest/autogenerate.html)).
-- **Dois donos de DDL.** Se o Better Auth criar tabelas no mesmo banco, o autogenerate do Alembic enxerga tabelas que não estão no `MetaData` do backend. A própria skill prevê a saída ("quem não é dono adota por baseline no-op mais teste de fidelidade"); o mecanismo do Alembic para ignorar objetos alheios ainda precisa de fonte (ver seção 7).
+- **Dois donos de DDL.** Se o Better Auth criar tabelas no mesmo banco, o autogenerate do Alembic enxerga tabelas que não estão no `MetaData` do backend. A própria skill prevê a saída ("quem não é dono adota por baseline no-op mais teste de fidelidade"); o Alembic tem os ganchos `include_name` e `include_object` para deixar objetos alheios fora do autogenerate ([Auto Generating Migrations](https://alembic.sqlalchemy.org/en/latest/autogenerate.html)); pôr o Better Auth num schema separado é outra saída, não apurada.
 
 ### 2.5 Sync ou async
 
@@ -167,9 +174,7 @@ Depende do framework web, que é o ticket #7. Fatos que valem para os dois lados
 
 ## 3. Jobs
 
-_(em apuração; o que já está confirmado vem abaixo)_
-
-### 3.0 Fatos já confirmados
+### 3.0 Fatos de base
 
 - **Agendador sem biblioteca.** O Coolify tem Scheduled Tasks: roda um comando dentro do contêiner em execução, por expressão cron de cinco campos, com timeout; o despacho acontece a cada minuto; execução sobreposta da mesma tarefa é descartada; se o contêiner não estiver rodando, a execução é pulada; depois de 10 falhas seguidas com a primeira há mais de 24 horas, a tarefa é desativada. Fonte: [Scheduled tasks overview](https://coolify.io/docs/core/automation/scheduled-tasks/overview).
 - **Dependências declaradas** (campo `requires_dist` do PyPI, 06/12/2026):
@@ -185,4 +190,127 @@ _(em apuração; o que já está confirmado vem abaixo)_
   - APScheduler: a 3.11.3 é a estável; a 4.0 segue em alfa desde 2023 (4.0.0a6 em 27/04/2025).
 - **No Coolify:** há templates de serviço para [Hatchet](https://coolify.io/docs/services/hatchet) e [RabbitMQ](https://coolify.io/docs/services/rabbitmq); Redis, KeyDB e Dragonfly são bancos de um clique, **sem backup agendado** ([Databases](https://coolify.io/docs/databases)); o mapa do site da documentação não tem página de Valkey.
 
-_(achados entram abaixo, bloco a bloco)_
+### 3.1 O que os jobs do lowprofile pedem
+
+| Job | Disparo | Natureza | O que exige da ferramenta |
+|---|---|---|---|
+| Sincronização das Integrações (Spotify, GitHub) | Periódico | I/O (HTTP) | Agendador tipo cron, retry, frequência fácil de mudar, e **nunca duas execuções da mesma Integração ao mesmo tempo** |
+| Renovação dos tokens das Integrações | Periódico ou antes de cada sincronização | I/O | Gravação atômica do par novo (seção 2.3) |
+| Processamento de mídia de um Momento | Evento (publicação) | CPU (imagem, vídeo) | Fila, timeout, isolamento do processo da API, e de preferência enfileirar na mesma transação da publicação |
+
+Fatos das pesquisas irmãs que moldam esses requisitos (repassados pelo coordenador do mapa, não reapurados aqui): a cota do Development Mode do Spotify não é publicada, então a frequência só se descobre medindo; no GitHub uma consulta de 1 ponto dos 5.000 por hora cobre o Pilar inteiro, então a cota não limita a frequência; os refresh tokens vencem (Spotify em 6 meses; GitHub com uso único). O uso único do refresh token do GitHub é o que torna a trava por Integração um requisito: duas sincronizações simultâneas gastariam o mesmo token (leitura desta pesquisa a partir do fato).
+
+### 3.2 Comparação das opções vivas
+
+"n/l" marca célula não lida em fonte primária nesta pesquisa.
+
+| Opção (versão) | Onde a fila mora | Agendador periódico | Execução | Estado em 12/2026 |
+|---|---|---|---|---|
+| **Celery** 5.7.0 | RabbitMQ e Redis (estáveis), SQS; há instruções para PGMQ (Postgres), sem status na tabela; SQLAlchemy só como result backend ([brokers](https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/index.html)) | `celery beat`, processo à parte: "You have to ensure only a single scheduler is running for a schedule at a time" ([periodic tasks](https://docs.celeryq.dev/en/stable/userguide/periodic-tasks.html)) | n/l | Ativo; 29,3 mil estrelas; a maior comunidade |
+| **Dramatiq** 2.2.1 | RabbitMQ ou Redis ([README](https://github.com/Bogdanp/dramatiq)) | Não tem: "APScheduler is the recommended scheduler to use with Dramatiq" ([cookbook](https://dramatiq.io/cookbook.html)) | Threads por processo; `async def` só com o middleware AsyncIO | Ativo; LGPL-3.0 |
+| **arq** 0.28.0 | Redis | n/l | asyncio | **"In maintenance only mode"** ([README](https://github.com/python-arq/arq), [issue #510](https://github.com/python-arq/arq/issues/510), aberta em 18/10/2025: "don't expect work on new fixes"); exige `redis<6` |
+| **Taskiq** 0.13.0 | Pacotes à parte: NATS, Redis, RabbitMQ ([README](https://github.com/taskiq-python/taskiq)), Postgres via `taskiq-postgres` | `taskiq scheduler`, processo à parte: "Please always run only one instance of the scheduler!" ([scheduling](https://taskiq-python.github.io/guide/scheduling-tasks.html)) | Funções sync e async; integração com FastAPI | Ativo; série 0.x |
+| **Procrastinate** 3.12.0 | Postgres 15+ | Embutido ("periodic tasks") | Worker async; tarefa sync roda em thread via `asgiref` (sem paralelismo de CPU por causa do GIL) ([discussions](https://procrastinate.readthedocs.io/en/stable/discussions.html)) | Ativo; série 3.x; "sync and async code", integração com Django, "retries, arbitrary task locks" ([README](https://github.com/procrastinate-org/procrastinate)) |
+| **PgQueuer** 2.3.1 | Postgres | Embutido: "cron-style recurring tasks ... no separate scheduler process" | asyncio (asyncpg ou psycopg); API sync: n/l | Muito ativo; a 2.0.0 saiu em 09/11/2026 e houve 5 releases em 4 semanas; dashboard e métricas Prometheus ([README](https://github.com/janbjorge/pgqueuer)) |
+| **Oban (Python)** 0.8.0 | Postgres | Embutido: "Periodic (CRON) Jobs" sem duplicar entre nós | n/l | Série 0.x; Python 3.12+; "Unique Jobs" ([README](https://github.com/oban-bg/oban-py)). Edição Pro paga: **US$ 150/mês** (US$ 135/mês no plano anual), com workflows duráveis, rate limiting e particionamento de fila ([preços](https://oban.pro/pricing)) |
+| **Chancy** 0.26.0 | Postgres | Plugin de cron | Threads, processos, sub-interpretadores e asyncio no mesmo worker | Série 0.x; 0,3 mil estrelas; "100% open & free" ([README](https://github.com/TkTech/chancy)) |
+| **SAQ** 0.26.5 | Redis ou Postgres | `CronJob` | asyncio | Ativo; UI web opcional ([README](https://github.com/tobymao/saq)) |
+| **Huey** 3.5.4 | Redis/Valkey, Postgres, SQLite, arquivo ou memória | Embutido: `@huey.periodic_task(crontab(...))` | "multi-process, multi-thread or greenlet"; travas, rate limit e timeout de tarefa | Ativo; mantenedor único ([README](https://github.com/coleifer/huey)) |
+| **RQ** 3.0.1 | Redis 5+ ou Valkey 7.2+ | Embutido desde a 2.5 (intervalo e cron) | Um processo por job (fork), "a sandbox that isolates crashes, memory leaks and enforce hard time-outs" | Ativo; 10,7 mil estrelas ([README](https://github.com/rq/rq)) |
+| **APScheduler** 3.11.3 | Não é fila, é só agendador | É o próprio produto | n/l | A 4.0 segue em alfa desde 2023 ([PyPI](https://pypi.org/project/APScheduler/)) |
+| **DBOS Transact** 3.7.0 | Postgres | Workflows agendados por cron | Workflows duráveis e filas dentro do processo da aplicação | Biblioteca gratuita (MIT). O painel Conductor é pago: Pro a **US$ 99/mês**, Teams a US$ 499/mês; Conductor auto-hospedado só no Enterprise ([README](https://github.com/dbos-inc/dbos-transact-py), [preços](https://www.dbos.dev/dbos-pricing)) |
+| **Hatchet** (SDK 2.0.2) | Serviço à parte: API, engine, Postgres e RabbitMQ opcional ([self-hosting](https://docs.hatchet.run/self-hosting)) | n/l | Workers conectam ao engine | MIT; template no Coolify. Cloud: **US$ 0 com 1 milhão de execuções por mês**, depois US$ 30 por milhão ([preços](https://hatchet.run/pricing)) |
+| **Temporal** (SDK 1.37.0) | Serviço à parte | n/l | Workers conectam ao servidor | Auto-hospedado gratuito. Cloud: US$ 0/mês mais uso, **US$ 50 por milhão de Actions** nos primeiros 5 milhões; plano Business a partir de US$ 500/mês ([preços](https://temporal.io/pricing)) |
+| **Scheduled Tasks do Coolify** | Não há fila | Cron do próprio Coolify, despacho a cada minuto | Roda um comando no contêiner da aplicação | Sem retry: "Coolify drops the overlapping run without retrying it" ([overview](https://coolify.io/docs/core/automation/scheduled-tasks/overview)) |
+
+Pontos que a tabela não mostra:
+
+- **Redis como broker do Celery:** tarefa não confirmada dentro do visibility timeout é reentregue a outro worker; o padrão é 1 hora ([Celery, Redis](https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/redis.html)). Pesa em job longo de vídeo.
+- **Procrastinate e worker morto:** se o worker morre no meio do job, os jobs com a mesma trava esperam até o interrompido ser marcado como "failed" ou "succeeded"; a documentação tem um guia próprio para jobs travados ("Retry stalled jobs"). Uma conexão fica reservada ao `LISTEN/NOTIFY`. Fonte: [discussions](https://procrastinate.readthedocs.io/en/stable/discussions.html).
+- **Processamento de mídia é CPU.** Nas bibliotecas asyncio a tarefa pesada precisa sair do event loop (subprocesso do `ffmpeg`, por exemplo). RQ, Huey e Chancy declaram execução por processo nos READMEs lidos; o Dramatiq roda threads dentro de processos worker. Numa VPS única, o worker de mídia disputa CPU com a API e com o banco (leitura desta pesquisa).
+- **Tarefas em processo do framework web** (como `BackgroundTasks`) não foram apuradas: dependem do ticket #7 e não têm fila persistente.
+
+### 3.3 Enfileirar na mesma transação dos dados
+
+É o que decide se a posição "sem Unit of Work" do dono se sustenta no fluxo de publicar um Momento (2.3).
+
+- **PgQueuer:** "Transactional enqueue: commit a job in the same transaction as your data; no dual-write drift" ([README](https://github.com/janbjorge/pgqueuer)).
+- **Oban:** "Enqueue a job along with other database changes, ensuring that everything is committed or rolled back atomically" ([README](https://github.com/oban-bg/oban-py)).
+- **Chancy:** "Atomically enqueue jobs and the data they depend on in a single transaction" ([README](https://github.com/TkTech/chancy)).
+- **Procrastinate:** o README e a página de discussões não tratam do assunto; existe um guia "Using an external database connection" que não foi lido. **Sem fonte primária.**
+- **Qualquer fila em Redis ou RabbitMQ:** são dois armazenamentos, então não há transação comum; o remédio é compensação ou outbox.
+
+### 3.4 Proporção
+
+- **Volume do MVP (conta ilustrativa):** 2 contas × 2 Integrações × 96 execuções por dia (a cada 15 minutos) = 384 jobs por dia, mais um job por Momento publicado. Qualquer opção da tabela aguenta com folga.
+- **Proporcional ao MVP:** fila e agendador no Postgres que já existe, com um processo worker; ou, no piso, as Scheduled Tasks do Coolify para a sincronização, aceitando ficar sem fila e sem retry.
+- **Só se paga em escala:** broker dedicado (Redis, RabbitMQ), Celery com várias filas e workers, orquestrador à parte (Hatchet, Temporal), máquina separada para o worker de mídia, e os planos pagos (Oban Pro, DBOS Conductor, Hatchet Cloud, Temporal Cloud).
+
+## 4. Cache e tempo real
+
+### 4.1 Estado do Redis e dos equivalentes
+
+- **Licença do Redis:** até a 7.2, BSD-3-Clause; a 7.4 saiu sob RSALv2 ou SSPLv1 (nenhuma das duas é open source); da 8 em diante há uma terceira opção, a AGPLv3. Fonte: [Redis, Licenses](https://redis.io/legal/licenses/). A última release é a 8.12.1, de 04/12/2026 ([redis/redis](https://github.com/redis/redis/releases)).
+- **Valkey:** fork sob BSD-3-Clause, na 9.2.1 (26/11/2026) ([valkey-io/valkey](https://github.com/valkey-io/valkey/releases)). RQ e Huey já o citam como equivalente (3.2).
+- **No Coolify:** Redis, KeyDB e Dragonfly são bancos de um clique, mas **sem backup agendado nem restore pelo painel**; Valkey não tem página na documentação ([Databases](https://coolify.io/docs/databases)).
+- **Opção paga, fora da VPS:** Upstash Redis tem plano gratuito (500 mil comandos por mês, 250 MB), pay-as-you-go a **US$ 0,20 por 100 mil comandos** e planos fixos a partir de US$ 10/mês ([preços](https://upstash.com/pricing/redis)).
+
+### 4.2 O que o Redis faria e o que já cobre cada papel sem ele
+
+| Papel | Sem Redis | Fonte |
+|---|---|---|
+| Broker de jobs | Fila no Postgres (seção 3) | [SELECT, `SKIP LOCKED`](https://www.postgresql.org/docs/19/sql-select.html) |
+| Cache dos dados das Integrações | Tabela no Postgres com validade. Os termos do Spotify só permitem cache temporário (1.5), então a validade é regra do produto, não otimização | Pesquisa irmã do Spotify |
+| Aviso entre processos e tempo real | `LISTEN/NOTIFY`: entrega no commit, payload menor que 8000 bytes; na versão 19 só acorda quem escuta o canal | [NOTIFY](https://www.postgresql.org/docs/19/sql-notify.html), [notas da 19](https://www.postgresql.org/docs/19/release-19.html) |
+| Cache de página e de resposta HTTP | Camada de borda (Cloudflare, Next.js): assunto de outros tickets | Não apurado aqui |
+
+### 4.3 Quando o Redis (ou Valkey) passa a se justificar
+
+Leitura desta pesquisa a partir dos fatos acima; nenhuma fonte primária dá um limiar numérico.
+
+1. **A biblioteca de jobs escolhida o exige** (RQ, arq, ou Celery e Dramatiq sem RabbitMQ). É o único caso que pode valer já no MVP, e é consequência da escolha da seção 3, não uma necessidade própria.
+2. **Tempo real com vários processos de API** e volume de mensagens que o `LISTEN/NOTIFY` não comporte. Se algo será em tempo real ainda é decisão aberta no mapa.
+3. **Cache de leitura quente e limite de requisições** com cadastro aberto, que está fora do escopo do MVP.
+
+Com duas contas, nenhum dos três casos de escala existe.
+
+## 5. Proporção e hábito do dono
+
+### 5.1 Proporcional ao MVP e o que só se paga em escala
+
+| Tema | Proporcional a duas contas | Só se paga em escala |
+|---|---|---|
+| Banco | Um Postgres de um clique no Coolify, backup agendado para fora da VPS | Réplica, pooler, PITR, banco gerenciado, banco de grafo |
+| Acesso a dados | SQLAlchemy 2.1, psycopg 3, Alembic, um head | pgroll, Atlas Pro (US$ 9 por desenvolvedor por mês) |
+| Jobs | Fila no Postgres com agendador embutido e um worker | Broker dedicado, Celery, Hatchet, Temporal, planos pagos |
+| Cache e tempo real | Tabela com validade e `LISTEN/NOTIFY` | Redis ou Valkey, pub/sub entre vários processos |
+
+### 5.2 Hábito do dono (`panlabs-python-standards`): onde se sustenta e onde perde
+
+- **Sem Unit of Work, transação por método do adapter (posição 9): sustenta-se**, com uma condição: a fila precisa morar no mesmo Postgres e aceitar a transação da aplicação (3.3). Com broker em Redis a posição continua válida, mas o fluxo de publicar um Momento passa a pagar compensação.
+- **Núcleo em `@dataclass(frozen=True)` (posição 11): sustenta-se, e escolhe a forma C** (2.2). O mapeamento imperativo da SQLAlchemy instrumenta a classe e o suporte a `frozen` não está documentado.
+- **Migração no arranque, sob lock (posição 20): precisa de complemento.** O rolling update do Coolify mantém duas versões no ar, então a regra "toda migração é compatível com a versão anterior" tem de entrar junto; o Alembic não a verifica (2.4).
+- **Dono único do DDL (posição 20): fica em xeque se o Better Auth entrar** com tabelas próprias no mesmo banco (2.4).
+- **Onde perde para o estado de dezembro de 2026:** quem estiver fixado na SQLAlchemy 2.0 está numa série em manutenção; a 2.1 troca o driver padrão para psycopg 3 e tira o `greenlet` da instalação padrão (2.1). A skill não tem posição sobre fila nem agendador: esse hábito não existe para validar.
+
+## 6. Sugestão
+
+**Sugestão (uma só; a decisão é do dono, no ticket que este desbloqueia):** Postgres 18 de um clique no Coolify como único armazenamento do MVP (é a versão padrão do Coolify; a 19 saiu há 17 dias e ainda não aparece na documentação dele); SQLAlchemy 2.1 com psycopg 3 e Alembic, na forma C (modelo de persistência no adapter, domínio em dataclass); **Procrastinate** para fila e agendador; nenhum Redis. Antes de fechar, um teste curto confirma se o Procrastinate enfileira dentro da transação da aplicação; se não enfileirar, a alternativa de mesmo desenho é o PgQueuer.
+
+Por que esta e não outra: é a combinação que não acrescenta serviço à VPS, cobre os três jobs do 3.1 (agendador, trava por Integração, retry), serve a código sync e async (o ticket #7 ainda não decidiu) e está numa série maior estável (3.x). **Impacto:** o backup do banco passa a cobrir também os jobs; a fila fica presa ao Postgres; o processamento de vídeo vai precisar de subprocesso, porque o worker do Procrastinate não paraleliza CPU.
+
+## 7. Sem fonte primária
+
+- Mapear imperativamente uma dataclass `frozen=True` na SQLAlchemy: a documentação não trata.
+- Procrastinate enfileirando na transação da aplicação fora do Django: guia "Using an external database connection" não lido.
+- API sync do PgQueuer; modelo de execução de Celery, Oban e APScheduler; agendador do arq, do Hatchet e do Temporal (células "n/l").
+- Suporte nativo a asyncio no Celery 5.7.
+- Desempenho de qualquer fila: nenhum benchmark foi lido.
+- SQLModel com Alembic: a documentação lida não cita migrações.
+- Peewee (migração e asyncio) e pgroll: só o repositório foi lido.
+- Comparação de recursos entre Postgres e MySQL/MariaDB, e MongoDB: não aprofundados.
+- Preço do Neo4j e de Postgres gerenciado: não levantados.
+- Se o painel do Coolify já oferece a imagem do Postgres 19: a documentação lista 18, 17 e 16.
+- Tarefas em processo do framework web: ficam com o ticket #7.
+- Limiar numérico a partir do qual `LISTEN/NOTIFY` ou a fila no Postgres deixam de bastar.
+- Fatos das pesquisas irmãs (termos e cota do Spotify, cota do GitHub, validade dos tokens, Better Auth, rolling update e backup no Coolify): repassados pelo coordenador do mapa e não reapurados aqui.
